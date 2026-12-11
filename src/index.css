@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    font-family: "Tahoma", "Segoe UI", "Cairo", system-ui, -apple-system, sans-serif;
+    background-color: #F4F7F5;
+    color: #111315;
+    direction: rtl;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
