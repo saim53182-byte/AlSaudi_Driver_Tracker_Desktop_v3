@@ -35,6 +35,7 @@ import {
   exportTrackerWorkbook,
   importDailyOrdersFromExcelFiles,
 } from './utils/excelExport';
+import { importDailyOrdersFromPdfFiles } from './utils/pdfImport';
 import { DashboardTab } from './components/DashboardTab';
 import { MonthlyTab } from './components/MonthlyTab';
 import { DailyTab } from './components/DailyTab';
@@ -216,6 +217,45 @@ export function App() {
       );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'تعذر استيراد ملف Excel.');
+    }
+  };
+
+  const handleImportPdfFiles = async (files: FileList) => {
+    try {
+      const result = await importDailyOrdersFromPdfFiles(
+        files,
+        allActiveDrivers.map((d) => d.code)
+      );
+
+      let targetDate = dailyDate;
+      if (result.reportIsoDate) {
+        targetDate = result.reportIsoDate;
+        const [y, m] = targetDate.split('-').map(Number);
+        if (y && m) {
+          setSelectedYear(y);
+          setSelectedMonth(m);
+        }
+        setDailyDate(targetDate);
+      }
+
+      const records: Array<[string, string, number]> = Object.entries(result.matched).map(
+        ([code, count]) => [code, targetDate, count]
+      );
+      setDb((prev) => saveDailyOrdersBulk(prev, records));
+
+      const extraNote =
+        result.missingCodes.length > 0
+          ? ` — أكواد غير مطابقة أو مؤرشفة: ${result.missingCodes.join('، ')}`
+          : '';
+      const dateNote = result.reportIsoDate
+        ? ''
+        : ' (لم يتضح تاريخ واحد في التقرير فتم الحفظ على التاريخ المحدد حالياً)';
+      notify(
+        'success',
+        `تم استيراد ${result.fileCount} ملف PDF وحفظ بيانات ${records.length} سائقاً ليوم ${targetDate}${dateNote}${extraNote}`
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر استيراد ملف PDF.');
     }
   };
 
@@ -594,6 +634,7 @@ export function App() {
               onChangeDate={setDailyDate}
               onSaveDailyOrders={handleSaveDailyOrders}
               onImportExcelFiles={handleImportExcelFiles}
+              onImportPdfFiles={handleImportPdfFiles}
               onNotify={notify}
             />
           )}

@@ -11,6 +11,7 @@ interface DailyTabProps {
   onChangeDate: (date: string) => void;
   onSaveDailyOrders: (records: Array<[string, string, number]>) => void;
   onImportExcelFiles: (files: FileList) => Promise<void>;
+  onImportPdfFiles: (files: FileList) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'warn', message: string) => void;
 }
 
@@ -23,6 +24,7 @@ export const DailyTab: React.FC<DailyTabProps> = ({
   onChangeDate,
   onSaveDailyOrders,
   onImportExcelFiles,
+  onImportPdfFiles,
   onNotify,
 }) => {
   const [draftCounts, setDraftCounts] = useState<Record<string, number>>({});
@@ -31,6 +33,7 @@ export const DailyTab: React.FC<DailyTabProps> = ({
   const [hasUnsaved, setHasUnsaved] = useState(false);
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const initial: Record<string, number> = {};
@@ -132,6 +135,16 @@ export const DailyTab: React.FC<DailyTabProps> = ({
     }
   };
 
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    try {
+      await onImportPdfFiles(files);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   return (
     <div className="space-y-3" onPaste={handleTablePaste}>
       {/* Controls Bar */}
@@ -192,6 +205,22 @@ export const DailyTab: React.FC<DailyTabProps> = ({
             className="bg-[#1F2421] hover:bg-[#111315] text-white text-xs font-bold px-3.5 py-2 rounded transition cursor-pointer"
           >
             استيراد يوم من ملف Excel
+          </button>
+
+          <input
+            ref={pdfInputRef}
+            type="file"
+            accept=".pdf,application/pdf"
+            multiple
+            className="hidden"
+            onChange={handlePdfUpload}
+          />
+          <button
+            type="button"
+            onClick={() => pdfInputRef.current?.click()}
+            className="bg-[#1F2421] hover:bg-[#111315] text-white text-xs font-bold px-3.5 py-2 rounded transition cursor-pointer"
+          >
+            استيراد تقرير السائقين PDF
           </button>
 
           <button
