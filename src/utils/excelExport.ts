@@ -2,6 +2,11 @@ import ExcelJS from 'exceljs';
 import { TARGET_PER_DAY } from '../data/seedData';
 import { MonthlyReportData, TrackerDatabase } from '../types/tracker';
 import { collectMonthData } from './trackerLogic';
+import {
+  loadLogoPngBuffer,
+  renderBranchChartPng,
+  renderDriverChartPng,
+} from './chartImages';
 
 const GREEN = 'FF0E8A4E';
 const GREEN_SOFT = 'FFE8F6EF';
@@ -766,6 +771,91 @@ function writeDriverDetailSheet(ws: ExcelJS.Worksheet, report: MonthlyReportData
   ws.getCell(rowNum, 14).numFmt = '0.0%';
 }
 
+async function writeChartsSheet(
+  wb: ExcelJS.Workbook,
+  ws: ExcelJS.Worksheet,
+  report: MonthlyReportData
+) {
+  styleSheetBase(ws, [24, 15, 15, 13, 4, 24, 24, 24, 24], 5, 1);
+  addTitleBlock(
+    ws,
+    `شركة المطعم السعودي (AL SAUDI) - الرسوم البيانية (${report.monthName} ${report.year}م)`,
+    'مقارنة الطلبات الفعلية بالمستهدف الشهري على مستوى الفروع والسائقين.',
+    9
+  );
+
+  // Branch summary table in Columns A-D starting at row 4
+  addHeaderRow(ws, 4, ['الفرع', 'المستهدف الشهري', 'إجمالي الطلبات', 'التحقيق %']);
+  let rowNum = 5;
+  report.branches.forEach((branch, idx) => {
+    writeDataRow(
+      ws,
+      rowNum,
+      [branch.branch, branch.target, branch.total, branch.achievement],
+      { fill: idx % 2 === 0 ? WHITE : GREEN_SOFT, alignRight: [1] }
+    );
+    ws.getCell(rowNum, 2).numFmt = '#,##0';
+    ws.getCell(rowNum, 3).numFmt = '#,##0';
+    ws.getCell(rowNum, 4).numFmt = '0.0%';
+    rowNum++;
+  });
+
+  // Render & embed Branch Chart in Columns F-I (right next to Branch table)
+  const branchChart = await renderBranchChartPng(report.branches);
+  const branchImageId = wb.addImage({
+    buffer: branchChart.buffer,
+    extension: 'png',
+  });
+  ws.addImage(branchImageId, {
+    tl: { col: 5, row: 3 },
+    ext: { width: 740, height: 354 },
+  });
+
+  // Driver summary table starting below both the branch table and branch chart
+  const driverStartRow = Math.max(rowNum + 2, 23);
+  addHeaderRow(ws, driverStartRow, ['السائق', 'المستهدف الشهري', 'إجمالي الطلبات', 'التحقيق %']);
+  let drvRow = driverStartRow + 1;
+  report.drivers.forEach((driver, idx) => {
+    writeDataRow(
+      ws,
+      drvRow,
+      [`${driver.name} (${driver.code})`, driver.target, driver.total, driver.achievement],
+      { fill: idx % 2 === 0 ? WHITE : GREEN_SOFT, alignRight: [1] }
+    );
+    ws.getCell(drvRow, 2).numFmt = '#,##0';
+    ws.getCell(drvRow, 3).numFmt = '#,##0';
+    ws.getCell(drvRow, 4).numFmt = '0.0%';
+    drvRow++;
+  });
+
+  // Render & embed Driver Chart beside the Driver table
+  const driverChart = await renderDriverChartPng(report.drivers);
+  const driverImageId = wb.addImage({
+    buffer: driverChart.buffer,
+    extension: 'png',
+  });
+  const scaledDriverHeight = Math.round((driverChart.height / driverChart.width) * 740);
+  ws.addImage(driverImageId, {
+    tl: { col: 5, row: driverStartRow - 1 },
+    ext: { width: 740, height: scaledDriverHeight },
+  });
+}
+
+function addLogoToAllSheets(wb: ExcelJS.Workbook, logoBuffer: ArrayBuffer | null) {
+  if (!logoBuffer) return;
+  const logoId = wb.addImage({
+    buffer: logoBuffer,
+    extension: 'png',
+  });
+  for (const ws of wb.worksheets) {
+    ws.getRow(3).height = 30;
+    ws.addImage(logoId, {
+      tl: { col: 0, row: 2 },
+      ext: { width: 96, height: 34 },
+    });
+  }
+}
+
 function triggerDownload(buffer: ArrayBuffer, filename: string) {
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -793,6 +883,11 @@ export async function exportTrackerWorkbook(
   writeDailySheet(dailyWs, report);
   const mgmtWs = wb.addWorksheet('تقرير الإدارة (نهاية الشهر)');
   writeManagementSheet(mgmtWs, report);
+  const chartsWs = wb.addWorksheet(`الرسوم البيانية (${report.monthName})`);
+  await writeChartsSheet(wb, chartsWs, report);
+
+  const logoBuffer = await loadLogoPngBuffer();
+  addLogoToAllSheets(wb, logoBuffer);
 
   const buffer = await wb.xlsx.writeBuffer();
   triggerDownload(
@@ -812,6 +907,11 @@ export async function exportExecutiveWorkbook(
   writeExecutiveSheet(execWs, report);
   const detailWs = wb.addWorksheet(`تفاصيل أداء السائقين (${report.monthName})`);
   writeDriverDetailSheet(detailWs, report);
+  const chartsWs = wb.addWorksheet(`الرسوم البيانية (${report.monthName})`);
+  await writeChartsSheet(wb, chartsWs, report);
+
+  const logoBuffer = await loadLogoPngBuffer();
+  addLogoToAllSheets(wb, logoBuffer);
 
   const buffer = await wb.xlsx.writeBuffer();
   triggerDownload(
