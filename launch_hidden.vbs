@@ -1,0 +1,41 @@
+Option Explicit
+
+Dim shell, fso, appDir, i, nodeCheck
+Set shell = CreateObject("WScript.Shell")
+Set fso = CreateObject("Scripting.FileSystemObject")
+appDir = fso.GetParentFolderName(WScript.ScriptFullName)
+
+Function IsServerUp()
+    On Error Resume Next
+    Dim req
+    Set req = CreateObject("MSXML2.ServerXMLHTTP")
+    req.setTimeouts 500, 500, 500, 500
+    req.Open "GET", "http://localhost:3000/", False
+    req.Send
+    IsServerUp = (Err.Number = 0 And req.Status >= 200 And req.Status < 500)
+    Err.Clear
+    On Error GoTo 0
+End Function
+
+nodeCheck = shell.Run("cmd /c where node >nul 2>nul", 0, True)
+If nodeCheck <> 0 Then
+    MsgBox "Node.js is not installed. Please install Node.js LTS from https://nodejs.org", 16, "Al Saudi Tracker"
+    WScript.Quit 1
+End If
+
+If Not IsServerUp() Then
+    If Not fso.FolderExists(appDir & "\node_modules\pdfjs-dist") Then
+        shell.Run "cmd /c cd /d """ & appDir & """ && npm install", 1, True
+    End If
+
+    shell.Run "cmd /c cd /d """ & appDir & """ && npm run dev", 0, False
+
+    For i = 1 To 30
+        WScript.Sleep 500
+        If IsServerUp() Then
+            Exit For
+        End If
+    Next
+End If
+
+shell.Run "http://localhost:3000", 1, False
