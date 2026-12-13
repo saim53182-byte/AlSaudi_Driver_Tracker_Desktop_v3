@@ -74,10 +74,34 @@ function extractReportDateFromRows(rows: TextItemPos[][]): string | null {
   return null;
 }
 
+function normalizeArabicForMatch(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/[\u064B-\u065F\u0640]/g, '')
+    .replace(/[\u06BE\u06C1\u06C0\u06D5\u0629]/g, 'ه')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, '');
+}
+
+function isExcludedNonDeliveryRow(row: TextItemPos[]): boolean {
+  const normalized = normalizeArabicForMatch(row.map((i) => i.str).join(''));
+  return (
+    normalized.includes('حجزهاتف') ||
+    normalized.includes('طلباتملغاه') ||
+    normalized.includes('طلبملغي') ||
+    normalized.includes('طلباتملغيه')
+  );
+}
+
 function extractOrdersFromPageRows(rows: TextItemPos[][]): Record<string, number> {
   const records: Record<string, number> = {};
 
   for (const row of rows) {
+    if (isExcludedNonDeliveryRow(row)) {
+      continue;
+    }
+
     // Check if row has an em-XXXX item
     const codeItemIndex = row.findIndex((item) => CODE_REGEX.test(item.str));
     let code: string | null = null;
