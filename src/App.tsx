@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, FileSpreadsheet, FileText } from 'lucide-react';
 import { ARABIC_MONTHS } from './data/seedData';
 import {
   ComputedBranchSummary,
@@ -36,6 +37,7 @@ import {
   importDailyOrdersFromExcelFiles,
 } from './utils/excelExport';
 import { importDailyOrdersFromPdfFiles } from './utils/pdfImport';
+import { exportExecutivePdf, exportTrackerPdf } from './utils/pdfExport';
 import { DashboardTab } from './components/DashboardTab';
 import { MonthlyTab } from './components/MonthlyTab';
 import { DailyTab } from './components/DailyTab';
@@ -78,6 +80,8 @@ export function App() {
   const [editingNoteDriver, setEditingNoteDriver] = useState<ComputedDriverRow | null>(null);
   const [editingVisitBranch, setEditingVisitBranch] = useState<ComputedBranchSummary | null>(null);
   const [showReportSettings, setShowReportSettings] = useState(false);
+  const [exportingType, setExportingType] = useState<'tracker-pdf' | 'executive-pdf' | null>(null);
+  const [openExportMenu, setOpenExportMenu] = useState<'tracker' | 'executive' | null>(null);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     message: string;
@@ -85,10 +89,32 @@ export function App() {
   } | null>(null);
 
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const exportMenuContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     saveDatabase(db);
   }, [db]);
+
+  useEffect(() => {
+    if (!openExportMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        exportMenuContainerRef.current &&
+        !exportMenuContainerRef.current.contains(e.target as Node)
+      ) {
+        setOpenExportMenu(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenExportMenu(null);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openExportMenu]);
 
   const notify = (type: 'success' | 'error' | 'warn', message: string) => {
     setToast({ id: Date.now(), type, message });
@@ -363,27 +389,63 @@ export function App() {
     });
   };
 
-  const handleExportTracker = async () => {
+  const handleExportTrackerExcel = async () => {
+    setOpenExportMenu(null);
     try {
       await exportTrackerWorkbook(db, selectedYear, selectedMonth);
       notify(
         'success',
-        `تم إنشاء المتابعة الشهرية لشهر ${ARABIC_MONTHS[selectedMonth]} ${selectedYear} بنجاح.`
+        `تم إنشاء المتابعة الشهرية (Excel) لشهر ${ARABIC_MONTHS[selectedMonth]} ${selectedYear} بنجاح.`
       );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'تعذر تصدير تقرير المتابعة.');
     }
   };
 
-  const handleExportExecutive = async () => {
+  const handleExportTrackerPdf = async () => {
+    setOpenExportMenu(null);
+    if (exportingType) return;
+    setExportingType('tracker-pdf');
+    try {
+      await exportTrackerPdf(db, selectedYear, selectedMonth);
+      notify(
+        'success',
+        `تم إنشاء المتابعة الشهرية (PDF) لشهر ${ARABIC_MONTHS[selectedMonth]} ${selectedYear} بنجاح.`
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر تصدير المتابعة الشهرية PDF.');
+    } finally {
+      setExportingType(null);
+    }
+  };
+
+  const handleExportExecutiveExcel = async () => {
+    setOpenExportMenu(null);
     try {
       await exportExecutiveWorkbook(db, selectedYear, selectedMonth);
       notify(
         'success',
-        `تم إنشاء التقرير التنفيذي لشهر ${ARABIC_MONTHS[selectedMonth]} ${selectedYear} بنجاح.`
+        `تم إنشاء التقرير التنفيذي (Excel) لشهر ${ARABIC_MONTHS[selectedMonth]} ${selectedYear} بنجاح.`
       );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'تعذر تصدير التقرير التنفيذي.');
+    }
+  };
+
+  const handleExportExecutivePdf = async () => {
+    setOpenExportMenu(null);
+    if (exportingType) return;
+    setExportingType('executive-pdf');
+    try {
+      await exportExecutivePdf(db, selectedYear, selectedMonth);
+      notify(
+        'success',
+        `تم إنشاء التقرير التنفيذي (PDF) لشهر ${ARABIC_MONTHS[selectedMonth]} ${selectedYear} بنجاح.`
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر تصدير التقرير التنفيذي PDF.');
+    } finally {
+      setExportingType(null);
     }
   };
 
@@ -438,26 +500,89 @@ export function App() {
               شركة المطعم السعودي (AL SAUDI) — نظام المتابعة الميدانية لأداء السائقين والفروع
             </h1>
             <p className="text-[11px] text-[#A7F3D0] mt-0.5">
-              حفظ تلقائي محلي لجميع الأيام والأشهر السابقة • إدارة مرنة للفروع والسائقين • تصدير تقارير Excel
+              حفظ تلقائي محلي لجميع الأيام والأشهر السابقة • إدارة مرنة للفروع والسائقين • تصدير تقارير Excel و PDF
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportTracker}
-            className="bg-[#0E8A4E] hover:bg-[#0A683B] text-white text-xs font-bold px-3 py-2 rounded transition cursor-pointer"
-          >
-            تصدير المتابعة الشهرية
-          </button>
-          <button
-            type="button"
-            onClick={handleExportExecutive}
-            className="bg-[#0A683B] hover:bg-[#08522E] text-white text-xs font-bold px-3 py-2 rounded transition cursor-pointer"
-          >
-            تصدير التقرير التنفيذي
-          </button>
+        <div ref={exportMenuContainerRef} className="flex flex-wrap items-center gap-2">
+          {/* Monthly Tracker Export Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() =>
+                setOpenExportMenu((cur) => (cur === 'tracker' ? null : 'tracker'))
+              }
+              disabled={exportingType === 'tracker-pdf'}
+              className="bg-[#0E8A4E] hover:bg-[#0A683B] disabled:opacity-60 text-white text-xs font-bold px-3 py-2 rounded transition cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <span>
+                {exportingType === 'tracker-pdf'
+                  ? 'جارٍ إنشاء PDF...'
+                  : 'تصدير المتابعة الشهرية'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+            {openExportMenu === 'tracker' && (
+              <div className="absolute right-0 mt-1.5 w-48 bg-white text-[#111315] rounded-md shadow-lg border border-[#DCE5DF] py-1 z-50">
+                <button
+                  type="button"
+                  onClick={handleExportTrackerExcel}
+                  className="w-full px-3 py-2 text-right text-xs font-bold hover:bg-[#E8F6EF] flex items-center gap-2 cursor-pointer transition"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-[#0E8A4E] shrink-0" />
+                  <span>تصدير إكسل (Excel)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportTrackerPdf}
+                  className="w-full px-3 py-2 text-right text-xs font-bold hover:bg-[#FFFBEB] flex items-center gap-2 cursor-pointer transition border-t border-[#EBF0EC]"
+                >
+                  <FileText className="w-4 h-4 text-[#B91C1C] shrink-0" />
+                  <span>تصدير بي دي إف (PDF)</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Executive Report Export Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() =>
+                setOpenExportMenu((cur) => (cur === 'executive' ? null : 'executive'))
+              }
+              disabled={exportingType === 'executive-pdf'}
+              className="bg-[#0A683B] hover:bg-[#08522E] disabled:opacity-60 text-white text-xs font-bold px-3 py-2 rounded transition cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <span>
+                {exportingType === 'executive-pdf'
+                  ? 'جارٍ إنشاء PDF...'
+                  : 'تصدير التقرير التنفيذي'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+            {openExportMenu === 'executive' && (
+              <div className="absolute right-0 mt-1.5 w-48 bg-white text-[#111315] rounded-md shadow-lg border border-[#DCE5DF] py-1 z-50">
+                <button
+                  type="button"
+                  onClick={handleExportExecutiveExcel}
+                  className="w-full px-3 py-2 text-right text-xs font-bold hover:bg-[#E8F6EF] flex items-center gap-2 cursor-pointer transition"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-[#0E8A4E] shrink-0" />
+                  <span>تصدير إكسل (Excel)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportExecutivePdf}
+                  className="w-full px-3 py-2 text-right text-xs font-bold hover:bg-[#FFFBEB] flex items-center gap-2 cursor-pointer transition border-t border-[#EBF0EC]"
+                >
+                  <FileText className="w-4 h-4 text-[#B91C1C] shrink-0" />
+                  <span>تصدير بي دي إف (PDF)</span>
+                </button>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setShowReportSettings(true)}

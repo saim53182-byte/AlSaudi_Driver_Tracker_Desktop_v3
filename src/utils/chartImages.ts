@@ -170,7 +170,8 @@ export async function renderBranchChartPng(
 }
 
 export async function renderDriverChartPng(
-  drivers: ComputedDriverRow[]
+  drivers: ComputedDriverRow[],
+  titleSuffix = ''
 ): Promise<RenderedChartImage> {
   const rowHeight = 28;
   const headerH = 92;
@@ -204,7 +205,7 @@ export async function renderDriverChartPng(
   ctx.font = 'bold 16px Tahoma, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('أداء السائقين مقابل المستهدف الشهري', width / 2, 23);
+  ctx.fillText(`أداء السائقين مقابل المستهدف الشهري${titleSuffix}`, width / 2, 23);
 
   // Legend
   const legendY = 66;
@@ -317,3 +318,31 @@ export async function loadLogoPngBuffer(): Promise<ArrayBuffer | null> {
     return null;
   }
 }
+
+export function loadImageFromUrl(url: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+export function pngBufferToImage(buffer: ArrayBuffer): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const blob = new Blob([buffer], { type: 'image/png' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('تعذر تحميل صورة الرسم البياني.'));
+    };
+    img.src = url;
+  });
+}
+
