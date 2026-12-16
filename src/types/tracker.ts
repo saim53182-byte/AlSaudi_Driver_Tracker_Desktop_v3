@@ -57,6 +57,22 @@ export interface MonthlyReportSettings {
   recommendations: string;
 }
 
+export interface DriverMovementLog {
+  id: number;
+  date: string; // YYYY-MM-DD
+  branch: string;
+  driverCode: string; // e.g. 'em-0130' or ''
+  driverName: string;
+  invoiceNumber: string;
+  orderTime: string;
+  location: string;
+  exitTime: string;
+  returnTime: string;
+  orderStatus: string;
+  sourceImageName?: string;
+  createdAt: string;
+}
+
 export interface TrackerDatabase {
   version: number;
   branches: Branch[];
@@ -67,8 +83,10 @@ export interface TrackerDatabase {
   driverMonthlyNotes: DriverMonthlyNote[];
   driverLeaves: DriverLeave[];
   monthlyReportSettings: MonthlyReportSettings[];
+  driverMovementLogs: DriverMovementLog[];
   nextHistoryId: number;
   nextLeaveId: number;
+  nextMovementId: number;
 }
 
 export interface ComputedDriverRow {
@@ -128,12 +146,14 @@ export interface MonthlyReportData {
   totalOrders: number;
   companyAverage: number;
   settings: MonthlyReportSettings;
+  movementLogs: DriverMovementLog[];
 }
 
 export type TabId =
   | 'dashboard'
   | 'monthly'
   | 'daily'
+  | 'movements'
   | 'branches'
   | 'drivers'
   | 'leaves'

@@ -10,7 +10,7 @@ Function IsServerUp()
     Dim req
     Set req = CreateObject("MSXML2.ServerXMLHTTP")
     req.setTimeouts 500, 500, 500, 500
-    req.Open "GET", "http://localhost:3000/", False
+    req.Open "GET", "http://localhost:3000/api/system/status", False
     req.Send
     IsServerUp = (Err.Number = 0 And req.Status >= 200 And req.Status < 500)
     Err.Clear
@@ -24,13 +24,13 @@ If nodeCheck <> 0 Then
 End If
 
 If Not IsServerUp() Then
-    If Not fso.FolderExists(appDir & "\node_modules\pdfjs-dist") Then
+    If Not fso.FolderExists(appDir & "\node_modules\@google\genai") Then
         shell.Run "cmd /c cd /d """ & appDir & """ && npm install", 1, True
     End If
 
-    shell.Run "cmd /c cd /d """ & appDir & """ && npm run dev", 0, False
+    shell.Run "cmd /c cd /d """ & appDir & """ && set ""ALSAUDI_AUTO_STOP=1"" && npm run dev", 0, False
 
-    For i = 1 To 30
+    For i = 1 To 40
         WScript.Sleep 500
         If IsServerUp() Then
             Exit For

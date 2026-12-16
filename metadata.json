@@ -1,5 +1,8 @@
 {
   "name": "Al Saudi Driver & Branch Tracker",
   "description": "نظام المتابعة الميدانية لأداء السائقين والفروع — شركة المطعم السعودي (AL SAUDI)",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

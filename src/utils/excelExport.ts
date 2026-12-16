@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { TARGET_PER_DAY } from '../data/seedData';
 import { MonthlyReportData, TrackerDatabase } from '../types/tracker';
-import { collectMonthData } from './trackerLogic';
+import { calcMovementDurationMinutes, collectMonthData } from './trackerLogic';
 import {
   loadLogoPngBuffer,
   renderBranchChartPng,
@@ -870,6 +870,70 @@ function triggerDownload(buffer: ArrayBuffer, filename: string) {
   URL.revokeObjectURL(url);
 }
 
+function writeMovementLogSheet(ws: ExcelJS.Worksheet, report: MonthlyReportData) {
+  const headers = [
+    'م',
+    'التاريخ',
+    'الفرع',
+    'كود السائق',
+    'اسم السائق',
+    'رقم الفاتورة',
+    'وقت الطلب',
+    'مكان الطلب',
+    'وقت خروج السائق',
+    'وقت العودة',
+    'مدة الرحلة (دقيقة)',
+    'حالة الطلب',
+  ];
+  styleSheetBase(ws, [6, 14, 14, 12, 22, 16, 13, 24, 15, 13, 15, 22]);
+  addTitleBlock(
+    ws,
+    `شركة المطعم السعودي (AL SAUDI) - سجل حركة السائقين الميداني (${report.monthName} ${report.year}م)`,
+    `إجمالي الحركات المسجلة خلال الشهر: ${report.movementLogs.length} حركة`,
+    headers.length
+  );
+  addHeaderRow(ws, 4, headers);
+
+  if (report.movementLogs.length === 0) {
+    ws.mergeCells(5, 1, 5, headers.length);
+    const emptyCell = ws.getCell(5, 1);
+    emptyCell.value = 'لا توجد سجلات حركة سائقين مسجلة لهذا الشهر حتى الآن.';
+    emptyCell.font = { name: 'Tahoma', size: 10, color: { argb: CHARCOAL } };
+    emptyCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    emptyCell.border = THIN_BORDER;
+    ws.getRow(5).height = 28;
+    return;
+  }
+
+  let rowNum = 5;
+  report.movementLogs.forEach((log, idx) => {
+    const duration = calcMovementDurationMinutes(log.exitTime, log.returnTime);
+    writeDataRow(
+      ws,
+      rowNum,
+      [
+        idx + 1,
+        log.date,
+        log.branch,
+        log.driverCode || '-',
+        log.driverName || '-',
+        log.invoiceNumber || '-',
+        log.orderTime || '-',
+        log.location || '-',
+        log.exitTime || '-',
+        log.returnTime || '-',
+        duration !== null ? duration : '-',
+        log.orderStatus || '-',
+      ],
+      {
+        fill: idx % 2 === 0 ? WHITE : GREEN_SOFT,
+        alignRight: [5, 8, 12],
+      }
+    );
+    rowNum++;
+  });
+}
+
 export async function exportTrackerWorkbook(
   db: TrackerDatabase,
   year: number,
@@ -883,6 +947,8 @@ export async function exportTrackerWorkbook(
   writeDailySheet(dailyWs, report);
   const mgmtWs = wb.addWorksheet('تقرير الإدارة (نهاية الشهر)');
   writeManagementSheet(mgmtWs, report);
+  const movementWs = wb.addWorksheet(`سجل حركة السائقين (${report.monthName})`);
+  writeMovementLogSheet(movementWs, report);
   const chartsWs = wb.addWorksheet(`الرسوم البيانية (${report.monthName})`);
   await writeChartsSheet(wb, chartsWs, report);
 
@@ -907,6 +973,8 @@ export async function exportExecutiveWorkbook(
   writeExecutiveSheet(execWs, report);
   const detailWs = wb.addWorksheet(`تفاصيل أداء السائقين (${report.monthName})`);
   writeDriverDetailSheet(detailWs, report);
+  const movementWs = wb.addWorksheet(`سجل حركة السائقين (${report.monthName})`);
+  writeMovementLogSheet(movementWs, report);
   const chartsWs = wb.addWorksheet(`الرسوم البيانية (${report.monthName})`);
   await writeChartsSheet(wb, chartsWs, report);
 

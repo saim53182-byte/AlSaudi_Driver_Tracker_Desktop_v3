@@ -141,7 +141,9 @@ export function createInitialDatabase(): TrackerDatabase {
     driverMonthlyNotes: [],
     driverLeaves: [],
     monthlyReportSettings: [],
+    driverMovementLogs: [],
     nextHistoryId: driverBranchHistory.length + 1,
     nextLeaveId: 1,
+    nextMovementId: 1,
   };
 }

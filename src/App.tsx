@@ -1,11 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, FileSpreadsheet, FileText } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  FileSpreadsheet,
+  FileText,
+  LogIn,
+  LogOut,
+  Power,
+} from 'lucide-react';
 import { ARABIC_MONTHS } from './data/seedData';
 import {
   ComputedBranchSummary,
   ComputedDriverRow,
   Driver,
   DriverLeave,
+  DriverMovementLog,
   MonthlyReportSettings,
   TabId,
   TrackerDatabase,
@@ -13,12 +22,14 @@ import {
 } from './types/tracker';
 import {
   addDriverLeave,
+  addMovementLogsBulk,
   addOrUpdateBranch,
   addOrUpdateDriver,
   collectMonthData,
   deactivateBranch,
   deactivateDriver,
   deleteDriverLeave,
+  deleteMovementLog,
   getActiveBranches,
   getActiveDrivers,
   getDriverLeaveMap,
@@ -30,6 +41,7 @@ import {
   saveDatabase,
   saveDriverNote,
   saveMonthReportSettings,
+  updateMovementLog,
 } from './utils/trackerLogic';
 import {
   exportExecutiveWorkbook,
@@ -38,9 +50,14 @@ import {
 } from './utils/excelExport';
 import { importDailyOrdersFromPdfFiles } from './utils/pdfImport';
 import { exportExecutivePdf, exportTrackerPdf } from './utils/pdfExport';
+import {
+  ExtractedMovementSheet,
+  extractMovementSheetFromImage,
+} from './utils/movementImageImport';
 import { DashboardTab } from './components/DashboardTab';
 import { MonthlyTab } from './components/MonthlyTab';
 import { DailyTab } from './components/DailyTab';
+import { MovementsTab } from './components/MovementsTab';
 import { BranchesTab } from './components/BranchesTab';
 import { DriversTab } from './components/DriversTab';
 import { LeavesTab } from './components/LeavesTab';
@@ -51,6 +68,7 @@ import {
   DriverNoteModal,
   ReportSettingsModal,
 } from './components/Modals';
+import { MovementImportModal } from './components/MovementImportModal';
 
 interface ToastState {
   id: number;
@@ -62,6 +80,7 @@ const NAV_ITEMS: Array<{ id: TabId; label: string }> = [
   { id: 'dashboard', label: 'لوحة الملخص' },
   { id: 'monthly', label: 'المتابعة الشهرية' },
   { id: 'daily', label: 'الرصد اليومي' },
+  { id: 'movements', label: 'سجل حركة السائقين' },
   { id: 'branches', label: 'الفروع والزيارات' },
   { id: 'drivers', label: 'إدارة السائقين' },
   { id: 'leaves', label: 'الإجازات السنوية' },
@@ -82,11 +101,21 @@ export function App() {
   const [showReportSettings, setShowReportSettings] = useState(false);
   const [exportingType, setExportingType] = useState<'tracker-pdf' | 'executive-pdf' | null>(null);
   const [openExportMenu, setOpenExportMenu] = useState<'tracker' | 'executive' | null>(null);
+  const [isExtractingMovementImage, setIsExtractingMovementImage] = useState(false);
+  const [pendingMovementSheet, setPendingMovementSheet] = useState<ExtractedMovementSheet | null>(
+    null
+  );
   const [confirmState, setConfirmState] = useState<{
     title: string;
     message: string;
     onConfirm: () => void;
   } | null>(null);
+  const [sessionStatus, setSessionStatus] = useState<'active' | 'logged_out' | 'shut_down'>(
+    'active'
+  );
+  const [showExitModal, setShowExitModal] = useState(false);
+  const [isShuttingDown, setIsShuttingDown] = useState(false);
+  const [reenterError, setReenterError] = useState<string | null>(null);
 
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const exportMenuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -94,6 +123,41 @@ export function App() {
   useEffect(() => {
     saveDatabase(db);
   }, [db]);
+
+  useEffect(() => {
+    if (sessionStatus === 'shut_down') return;
+
+    const sendHeartbeat = () => {
+      fetch('/api/system/heartbeat', {
+        method: 'POST',
+        keepalive: true,
+      }).catch(() => {
+        // Ignore network errors while closed or reconnecting
+      });
+    };
+
+    sendHeartbeat();
+    const intervalId = window.setInterval(sendHeartbeat, 4000);
+
+    const handlePageHide = () => {
+      if (typeof navigator.sendBeacon === 'function') {
+        navigator.sendBeacon('/api/system/client-closed');
+      } else {
+        fetch('/api/system/client-closed', {
+          method: 'POST',
+          keepalive: true,
+        }).catch(() => {
+          // Ignore network errors during unload
+        });
+      }
+    };
+
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [sessionStatus]);
 
   useEffect(() => {
     if (!openExportMenu) return;
@@ -283,6 +347,82 @@ export function App() {
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'تعذر استيراد ملف PDF.');
     }
+  };
+
+  const handleImportMovementImage = async (file: File) => {
+    if (isExtractingMovementImage) return;
+    setIsExtractingMovementImage(true);
+    try {
+      const sheet = await extractMovementSheetFromImage(
+        file,
+        branchNames,
+        allActiveDrivers,
+        selectedBranch,
+        dailyDate
+      );
+      setPendingMovementSheet(sheet);
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? err.message : 'تعذر قراءة صورة سجل حركة السائقين.'
+      );
+    } finally {
+      setIsExtractingMovementImage(false);
+    }
+  };
+
+  const handleConfirmMovementImport = (
+    entries: Array<Omit<DriverMovementLog, 'id' | 'createdAt'>>
+  ) => {
+    try {
+      setDb((prev) => addMovementLogsBulk(prev, entries));
+      if (entries[0]?.date) {
+        const [y, m] = entries[0].date.split('-').map(Number);
+        if (y && m) {
+          setSelectedYear(y);
+          setSelectedMonth(m);
+        }
+      }
+      setPendingMovementSheet(null);
+      notify(
+        'success',
+        `تم حفظ ${entries.length} حركة في سجل حركة السائقين وستظهر في التقارير المصدرة.`
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر حفظ سجل الحركة.');
+    }
+  };
+
+  const handleAddManualMovement = (
+    entry: Omit<DriverMovementLog, 'id' | 'createdAt'>
+  ) => {
+    try {
+      setDb((prev) => addMovementLogsBulk(prev, [entry]));
+      notify('success', 'تمت إضافة سجل الحركة بنجاح.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر إضافة سجل الحركة.');
+    }
+  };
+
+  const handleUpdateMovement = (entry: DriverMovementLog) => {
+    try {
+      setDb((prev) => updateMovementLog(prev, entry));
+      notify('success', 'تم تحديث سجل الحركة.');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر تحديث سجل الحركة.');
+    }
+  };
+
+  const handleDeleteMovement = (entry: DriverMovementLog) => {
+    setConfirmState({
+      title: 'حذف سجل حركة',
+      message: `هل تريد حذف سجل حركة السائق (${entry.driverName || entry.invoiceNumber}) بتاريخ ${entry.date}؟`,
+      onConfirm: () => {
+        setDb((prev) => deleteMovementLog(prev, entry.id));
+        setConfirmState(null);
+        notify('success', 'تم حذف سجل الحركة.');
+      },
+    });
   };
 
   const handleSaveDriver = (
@@ -485,6 +625,166 @@ export function App() {
     }
   };
 
+  const handleTemporaryLogout = () => {
+    saveDatabase(db);
+    setShowExitModal(false);
+    setOpenExportMenu(null);
+    setReenterError(null);
+    setSessionStatus('logged_out');
+  };
+
+  const handleShutdownSystem = async () => {
+    if (isShuttingDown) return;
+    setIsShuttingDown(true);
+    saveDatabase(db);
+    setShowExitModal(false);
+    setOpenExportMenu(null);
+    setReenterError(null);
+
+    try {
+      await fetch('/api/system/shutdown', {
+        method: 'POST',
+        keepalive: true,
+      });
+    } catch {
+      // Server may terminate immediately after receiving shutdown request
+    } finally {
+      setIsShuttingDown(false);
+      setSessionStatus('shut_down');
+      try {
+        window.close();
+      } catch {
+        // Browsers ignore window.close() if not opened by script
+      }
+    }
+  };
+
+  const handleReenterFromShutdown = async () => {
+    setReenterError(null);
+    try {
+      const response = await fetch('/api/system/status', { cache: 'no-store' });
+      if (!response.ok) {
+        throw new Error('stopped');
+      }
+      setSessionStatus('active');
+    } catch {
+      setReenterError(
+        'البرنامج مقفل حالياً ولا يعمل في الخلفية. لإعادة التشغيل والدخول افتح ملف تشغيل_النظام.bat أو launch_hidden.vbs.'
+      );
+    }
+  };
+
+  if (sessionStatus === 'logged_out') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F4F7F5] text-[#111315] p-4">
+        <div className="w-full max-w-md bg-white border border-[#DCE5DF] rounded-lg shadow-lg overflow-hidden">
+          <div className="h-1.5 bg-[#C7A34B]" />
+          <div className="bg-[#111315] text-white px-6 py-5 flex items-center gap-3">
+            <img
+              src="/alsaudilogo.png"
+              alt="شعار المطعم السعودي"
+              className="h-12 w-auto object-contain rounded-xs"
+            />
+            <div>
+              <h1 className="text-base font-bold leading-snug">شركة المطعم السعودي (AL SAUDI)</h1>
+              <p className="text-xs text-[#A7F3D0] mt-0.5">
+                نظام المتابعة الميدانية لأداء السائقين والفروع
+              </p>
+            </div>
+          </div>
+
+          <div className="p-6 space-y-4 text-center">
+            <div className="inline-flex items-center gap-2 bg-[#E8F6EF] text-[#0A683B] border border-[#0E8A4E]/30 rounded px-3 py-1.5 text-xs font-bold">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>تم تسجيل الخروج وحفظ جميع البيانات محلياً</span>
+            </div>
+
+            <p className="text-xs text-[#46534B] leading-relaxed">
+              يمكنك الدخول مجدداً لمتابعة العمل، أو إقفال الخادم نهائياً إذا انتهيت من استخدام البرنامج.
+            </p>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setSessionStatus('active')}
+                className="w-full bg-[#0E8A4E] hover:bg-[#0A683B] text-white text-xs font-bold py-2.5 px-4 rounded transition cursor-pointer inline-flex items-center justify-center gap-2"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>دخول للبرنامج</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShutdownSystem}
+                disabled={isShuttingDown}
+                className="w-full bg-[#B91C1C] hover:bg-[#991B1B] disabled:opacity-60 text-white text-xs font-bold py-2.5 px-4 rounded transition cursor-pointer inline-flex items-center justify-center gap-2"
+              >
+                <Power className="w-4 h-4" />
+                <span>{isShuttingDown ? 'جارٍ إقفال النظام...' : 'إقفال البرنامج من الخلفية نهائياً'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (sessionStatus === 'shut_down') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F4F7F5] text-[#111315] p-4">
+        <div className="w-full max-w-md bg-white border border-[#DCE5DF] rounded-lg shadow-lg overflow-hidden">
+          <div className="h-1.5 bg-[#B91C1C]" />
+          <div className="bg-[#111315] text-white px-6 py-5 flex items-center gap-3">
+            <img
+              src="/alsaudilogo.png"
+              alt="شعار المطعم السعودي"
+              className="h-12 w-auto object-contain rounded-xs"
+            />
+            <div>
+              <h1 className="text-base font-bold leading-snug">شركة المطعم السعودي (AL SAUDI)</h1>
+              <p className="text-xs text-[#FCA5A5] mt-0.5">تم إقفال النظام وإيقاف الخادم</p>
+            </div>
+          </div>
+
+          <div className="p-6 space-y-4 text-center">
+            <div className="w-12 h-12 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] mx-auto flex items-center justify-center">
+              <Power className="w-6 h-6" />
+            </div>
+
+            <div className="space-y-1.5">
+              <h2 className="text-sm font-bold text-[#111315]">
+                تم الخروج وإقفال البرنامج بالكامل
+              </h2>
+              <p className="text-xs text-[#46534B] leading-relaxed">
+                تم حفظ جميع البيانات محلياً، وتم إيقاف تشغيل الخادم من الخلفية بنجاح ولا يعمل أي شيء الآن.
+              </p>
+            </div>
+
+            <div className="bg-[#F8FAF9] border border-[#DCE5DF] rounded p-3 text-xs text-[#1F2421] leading-relaxed">
+              يمكنك إغلاق نافذة المتصفح الآن بأمان. ولإعادة تشغيل البرنامج لاحقاً افتح ملف{' '}
+              <span className="font-bold text-[#0A683B]">تشغيل_النظام.bat</span>.
+            </div>
+
+            {reenterError && (
+              <div className="bg-[#FFFBEB] border border-[#C7A34B] text-[#92400E] rounded px-3 py-2 text-xs font-bold leading-relaxed">
+                {reenterError}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleReenterFromShutdown}
+              className="w-full bg-[#1F2421] hover:bg-[#111315] text-white text-xs font-bold py-2.5 px-4 rounded transition cursor-pointer inline-flex items-center justify-center gap-2"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>إعادة الدخول للبرنامج</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F4F7F5] text-[#111315]">
       {/* Header */}
@@ -610,6 +910,14 @@ export function App() {
             className="bg-[#1F2421] hover:bg-[#2C332F] border border-[#38433D] text-[#A7F3D0] text-xs px-3 py-2 rounded transition cursor-pointer"
           >
             استعادة نسخة
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowExitModal(true)}
+            className="bg-[#991B1B] hover:bg-[#B91C1C] text-white text-xs font-bold px-3 py-2 rounded transition cursor-pointer inline-flex items-center gap-1.5"
+          >
+            <Power className="w-3.5 h-3.5" />
+            <span>خروج وإقفال</span>
           </button>
         </div>
       </header>
@@ -764,6 +1072,22 @@ export function App() {
             />
           )}
 
+          {activeTab === 'movements' && (
+            <MovementsTab
+              logs={reportData.movementLogs}
+              dayList={dayList}
+              branches={branchNames}
+              drivers={allActiveDrivers}
+              selectedBranch={selectedBranch}
+              defaultDate={dailyDate}
+              isExtractingImage={isExtractingMovementImage}
+              onImportMovementImage={handleImportMovementImage}
+              onAddManualLog={handleAddManualMovement}
+              onUpdateLog={handleUpdateMovement}
+              onDeleteLog={handleDeleteMovement}
+            />
+          )}
+
           {activeTab === 'branches' && (
             <BranchesTab
               branches={reportData.branches}
@@ -869,6 +1193,71 @@ export function App() {
           onCancel={() => setConfirmState(null)}
           onConfirm={confirmState.onConfirm}
         />
+      )}
+
+      {pendingMovementSheet && (
+        <MovementImportModal
+          sheet={pendingMovementSheet}
+          branches={branchNames}
+          drivers={allActiveDrivers}
+          onClose={() => setPendingMovementSheet(null)}
+          onConfirmSave={handleConfirmMovementImport}
+        />
+      )}
+
+      {showExitModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white border border-[#DCE5DF] rounded-md shadow-xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#DCE5DF] pb-2">
+              <h3 className="text-sm font-bold text-[#111315] flex items-center gap-2">
+                <Power className="w-4 h-4 text-[#B91C1C]" />
+                <span>الخروج من البرنامج وإقفال النظام</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowExitModal(false)}
+                className="text-xs font-bold text-[#64746A] hover:text-[#111315] cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+
+            <p className="text-xs text-[#1F2421] leading-relaxed">
+              يتم حفظ جميع بياناتك محلياً تلقائياً. اختر إقفال النظام بالكامل لإيقاف عمل البرنامج من الخلفية نهائياً، أو الخروج لشاشة الدخول فقط للعودة لاحقاً.
+            </p>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={handleShutdownSystem}
+                disabled={isShuttingDown}
+                className="w-full bg-[#B91C1C] hover:bg-[#991B1B] disabled:opacity-60 text-white text-xs font-bold px-4 py-2.5 rounded cursor-pointer inline-flex items-center justify-center gap-2"
+              >
+                <Power className="w-4 h-4" />
+                <span>
+                  {isShuttingDown ? 'جارٍ إقفال النظام...' : 'خروج وإقفال النظام بالكامل (إيقاف الخلفية)'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleTemporaryLogout}
+                className="w-full bg-[#1F2421] hover:bg-[#2C332F] text-white text-xs font-bold px-4 py-2.5 rounded cursor-pointer inline-flex items-center justify-center gap-2"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>خروج لشاشة الدخول فقط</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowExitModal(false)}
+                className="w-full bg-[#E2E8F0] hover:bg-[#CBD5E1] text-[#111315] text-xs font-bold px-4 py-2 rounded cursor-pointer"
+              >
+                إلغاء والبقاء في البرنامج
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

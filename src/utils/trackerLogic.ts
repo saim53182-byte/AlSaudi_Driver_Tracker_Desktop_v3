@@ -7,6 +7,7 @@ import {
 import {
   ComputedBranchSummary,
   ComputedDriverRow,
+  DriverMovementLog,
   MonthlyBranchVisit,
   MonthlyReportData,
   MonthlyReportSettings,
@@ -40,8 +41,10 @@ export function loadDatabase(): TrackerDatabase {
       driverMonthlyNotes: Array.isArray(parsed.driverMonthlyNotes) ? parsed.driverMonthlyNotes : [],
       driverLeaves: Array.isArray(parsed.driverLeaves) ? parsed.driverLeaves : [],
       monthlyReportSettings: Array.isArray(parsed.monthlyReportSettings) ? parsed.monthlyReportSettings : [],
+      driverMovementLogs: Array.isArray(parsed.driverMovementLogs) ? parsed.driverMovementLogs : [],
       nextHistoryId: parsed.nextHistoryId ?? 1000,
       nextLeaveId: parsed.nextLeaveId ?? 1,
+      nextMovementId: parsed.nextMovementId ?? 1,
     };
   } catch {
     return createInitialDatabase();
@@ -436,6 +439,17 @@ export function collectMonthData(
     ? observedBranches.reduce((sum, b) => sum + b.average, 0) / observedBranches.length
     : 0;
 
+  const movementLogs = (db.driverMovementLogs ?? [])
+    .filter((log) => log.date >= start && log.date <= end)
+    .sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      const orderA = branchOrderMap.get(a.branch) ?? 999;
+      const orderB = branchOrderMap.get(b.branch) ?? 999;
+      if (orderA !== orderB) return orderA - orderB;
+      if (a.orderTime !== b.orderTime) return a.orderTime.localeCompare(b.orderTime);
+      return a.id - b.id;
+    });
+
   return {
     year,
     month,
@@ -449,6 +463,7 @@ export function collectMonthData(
     totalOrders,
     companyAverage,
     settings,
+    movementLogs,
   };
 }
 
@@ -800,6 +815,98 @@ export function saveMonthReportSettings(
   } else {
     next.monthlyReportSettings.push({ ...settings });
   }
+  return next;
+}
+
+// ---------------- Driver Movement Logs ----------------
+
+export function calcMovementDurationMinutes(startTime: string, endTime: string): number | null {
+  const parse = (raw: string): number | null => {
+    const clean = normalizeArabicDigits(raw).replace(/[.,،]/g, ':').trim();
+    const match = /^(\d{1,2}):(\d{1,2})$/.exec(clean);
+    if (!match) return null;
+    const h = Number(match[1]);
+    const m = Number(match[2]);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return h * 60 + m;
+  };
+  const s = parse(startTime);
+  const e = parse(endTime);
+  if (s === null || e === null) return null;
+  let diff = e - s;
+  if (diff < 0 && diff >= -240) {
+    diff += 24 * 60;
+  }
+  return diff >= 0 && diff <= 480 ? diff : null;
+}
+
+export function addMovementLogsBulk(
+  db: TrackerDatabase,
+  entries: Array<Omit<DriverMovementLog, 'id' | 'createdAt'>>
+): TrackerDatabase {
+  const next: TrackerDatabase = structuredClone(db);
+  if (!Array.isArray(next.driverMovementLogs)) {
+    next.driverMovementLogs = [];
+  }
+  let nextId = next.nextMovementId ?? 1;
+  const nowIso = new Date().toISOString();
+
+  for (const item of entries) {
+    if (!parseIsoDate(item.date)) {
+      throw new Error(`صيغة التاريخ غير صحيحة: ${item.date}`);
+    }
+    if (!item.branch.trim()) {
+      throw new Error('اسم الفرع مطلوب في سجل الحركة.');
+    }
+    next.driverMovementLogs.push({
+      ...item,
+      id: nextId++,
+      branch: item.branch.trim(),
+      driverCode: item.driverCode.trim().toLowerCase(),
+      driverName: item.driverName.trim(),
+      invoiceNumber: item.invoiceNumber.trim(),
+      orderTime: item.orderTime.trim(),
+      location: item.location.trim(),
+      exitTime: item.exitTime.trim(),
+      returnTime: item.returnTime.trim(),
+      orderStatus: item.orderStatus.trim(),
+      createdAt: nowIso,
+    });
+  }
+  next.nextMovementId = nextId;
+  return next;
+}
+
+export function updateMovementLog(
+  db: TrackerDatabase,
+  updated: DriverMovementLog
+): TrackerDatabase {
+  if (!parseIsoDate(updated.date)) {
+    throw new Error('صيغة التاريخ غير صحيحة.');
+  }
+  const next: TrackerDatabase = structuredClone(db);
+  const idx = next.driverMovementLogs.findIndex((item) => item.id === updated.id);
+  if (idx === -1) {
+    throw new Error('سجل الحركة المحدد غير موجود.');
+  }
+  next.driverMovementLogs[idx] = {
+    ...updated,
+    branch: updated.branch.trim(),
+    driverCode: updated.driverCode.trim().toLowerCase(),
+    driverName: updated.driverName.trim(),
+    invoiceNumber: updated.invoiceNumber.trim(),
+    orderTime: updated.orderTime.trim(),
+    location: updated.location.trim(),
+    exitTime: updated.exitTime.trim(),
+    returnTime: updated.returnTime.trim(),
+    orderStatus: updated.orderStatus.trim(),
+  };
+  return next;
+}
+
+export function deleteMovementLog(db: TrackerDatabase, id: number): TrackerDatabase {
+  const next: TrackerDatabase = structuredClone(db);
+  next.driverMovementLogs = (next.driverMovementLogs ?? []).filter((item) => item.id !== id);
   return next;
 }
 
