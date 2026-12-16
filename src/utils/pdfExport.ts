@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import { TARGET_PER_DAY } from '../data/seedData';
 import { MonthlyReportData, TrackerDatabase } from '../types/tracker';
 import {
-  loadImageFromUrl,
+  loadLogoImage,
   pngBufferToImage,
   renderBranchChartPng,
   renderDriverChartPng,
@@ -170,16 +170,35 @@ function createPage(
   ctx.fillStyle = COLORS.gold;
   ctx.fillRect(0, 52, PAGE_W, 3);
 
-  // Company logo on right of header
+  // Company logo inside a clean white rounded badge on right of header
+  const badgeW = 102;
+  const badgeH = 40;
   if (logoImg) {
-    const targetH = 38;
+    const badgeX = PAGE_W - MARGIN_X - badgeW;
+    const badgeY = (52 - badgeH) / 2;
+
+    ctx.fillStyle = COLORS.white;
+    drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 5);
+    ctx.fill();
+
+    ctx.strokeStyle = COLORS.gold;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const maxInnerW = badgeW - 10;
+    const maxInnerH = badgeH - 6;
     const ratio = logoImg.naturalWidth / Math.max(1, logoImg.naturalHeight);
-    const drawW = Math.min(115, targetH * ratio);
-    const drawH = drawW / ratio;
+    let drawW = maxInnerW;
+    let drawH = drawW / ratio;
+    if (drawH > maxInnerH) {
+      drawH = maxInnerH;
+      drawW = drawH * ratio;
+    }
+
     ctx.drawImage(
       logoImg,
-      PAGE_W - MARGIN_X - drawW,
-      (52 - drawH) / 2,
+      badgeX + (badgeW - drawW) / 2,
+      badgeY + (badgeH - drawH) / 2,
       drawW,
       drawH
     );
@@ -189,13 +208,13 @@ function createPage(
   drawText(
     ctx,
     `شركة المطعم السعودي (AL SAUDI) — ${reportTitle} (${report.monthName} ${report.year}م)`,
-    logoImg ? PAGE_W - MARGIN_X - 126 : PAGE_W - MARGIN_X,
+    logoImg ? PAGE_W - MARGIN_X - badgeW - 14 : PAGE_W - MARGIN_X,
     27,
     {
       font: 'bold 15px Tahoma, Arial, sans-serif',
       color: COLORS.white,
       align: 'right',
-      maxWidth: CONTENT_W - 140,
+      maxWidth: CONTENT_W - (logoImg ? badgeW + 20 : 12),
     }
   );
 
@@ -761,7 +780,7 @@ export async function exportExecutivePdf(
   month: number
 ): Promise<void> {
   const report = collectMonthData(db, year, month);
-  const logoImg = await loadImageFromUrl('/alsaudilogo.png');
+  const logoImg = await loadLogoImage();
   const uniqueDriversCount = new Set(report.drivers.map((d) => d.code)).size;
 
   const pages: PageSurface[] = [];
@@ -966,7 +985,7 @@ export async function exportTrackerPdf(
   month: number
 ): Promise<void> {
   const report = collectMonthData(db, year, month);
-  const logoImg = await loadImageFromUrl('/alsaudilogo.png');
+  const logoImg = await loadLogoImage();
   const uniqueDriversCount = new Set(report.drivers.map((d) => d.code)).size;
 
   const pages: PageSurface[] = [];

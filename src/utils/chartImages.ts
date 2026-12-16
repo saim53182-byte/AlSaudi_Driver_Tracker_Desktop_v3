@@ -1,4 +1,5 @@
 import { ComputedBranchSummary, ComputedDriverRow } from '../types/tracker';
+import logoDataUrl from '../assets/alsaudilogo.png?inline';
 
 export interface RenderedChartImage {
   buffer: ArrayBuffer;
@@ -309,11 +310,35 @@ export async function renderDriverChartPng(
   };
 }
 
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('تعذر قراءة ملف الشعار.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function loadLogoPngBuffer(): Promise<ArrayBuffer | null> {
+  try {
+    const res = await fetch(logoDataUrl.startsWith('data:') ? logoDataUrl : '/alsaudilogo.png');
+    if (!res.ok) return null;
+    return await res.arrayBuffer();
+  } catch {
+    return null;
+  }
+}
+
+export async function loadLogoBase64(): Promise<string | null> {
+  if (logoDataUrl && logoDataUrl.startsWith('data:image/')) {
+    return logoDataUrl;
+  }
   try {
     const res = await fetch('/alsaudilogo.png');
     if (!res.ok) return null;
-    return await res.arrayBuffer();
+    const blob = await res.blob();
+    const dataUrl = await blobToDataUrl(blob);
+    return dataUrl.startsWith('data:image/') ? dataUrl : null;
   } catch {
     return null;
   }
@@ -322,11 +347,31 @@ export async function loadLogoPngBuffer(): Promise<ArrayBuffer | null> {
 export function loadImageFromUrl(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
+    if (/^https?:\/\//i.test(url) && !url.startsWith(window.location.origin)) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = async () => {
+      try {
+        if (typeof img.decode === 'function') {
+          await img.decode();
+        }
+      } catch {
+        // Ignore decode warning if image dimensions are already available
+      }
+      resolve(img.naturalWidth > 0 ? img : null);
+    };
     img.onerror = () => resolve(null);
     img.src = url;
   });
+}
+
+export async function loadLogoImage(): Promise<HTMLImageElement | null> {
+  const dataUrl = await loadLogoBase64();
+  if (dataUrl) {
+    const fromData = await loadImageFromUrl(dataUrl);
+    if (fromData) return fromData;
+  }
+  return loadImageFromUrl('/alsaudilogo.png');
 }
 
 export function pngBufferToImage(buffer: ArrayBuffer): Promise<HTMLImageElement> {

@@ -3,7 +3,7 @@ import { TARGET_PER_DAY } from '../data/seedData';
 import { MonthlyReportData, TrackerDatabase } from '../types/tracker';
 import { calcMovementDurationMinutes, collectMonthData } from './trackerLogic';
 import {
-  loadLogoPngBuffer,
+  loadLogoBase64,
   renderBranchChartPng,
   renderDriverChartPng,
 } from './chartImages';
@@ -55,24 +55,40 @@ function addTitleBlock(
   ws: ExcelJS.Worksheet,
   title: string,
   subtitle: string,
-  columnCount: number
+  columnCount: number,
+  logoColSpan = 2
 ) {
-  ws.mergeCells(1, 1, 1, columnCount);
-  const titleCell = ws.getCell(1, 1);
+  const safeSpan = Math.max(1, Math.min(logoColSpan, columnCount - 1));
+
+  // Dedicated white corporate logo box at top-right (A1:B2 in RTL)
+  ws.mergeCells(1, 1, 2, safeSpan);
+  const logoCell = ws.getCell(1, 1);
+  logoCell.value = '';
+  logoCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: WHITE } };
+  logoCell.border = {
+    top: { style: 'thin', color: { argb: GRAY_BORDER } },
+    right: { style: 'thin', color: { argb: GRAY_BORDER } },
+    left: { style: 'thin', color: { argb: GRAY_BORDER } },
+    bottom: { style: 'medium', color: { argb: GOLD } },
+  };
+
+  ws.mergeCells(1, safeSpan + 1, 1, columnCount);
+  const titleCell = ws.getCell(1, safeSpan + 1);
   titleCell.value = title;
-  titleCell.font = { name: 'Tahoma', size: 14, bold: true, color: { argb: WHITE } };
+  titleCell.font = { name: 'Tahoma', size: 13, bold: true, color: { argb: WHITE } };
   titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: DARK_GREEN } };
   titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
   titleCell.border = { bottom: { style: 'medium', color: { argb: GOLD } } };
-  ws.getRow(1).height = 30;
+  ws.getRow(1).height = 34;
 
-  ws.mergeCells(2, 1, 2, columnCount);
-  const subCell = ws.getCell(2, 1);
+  ws.mergeCells(2, safeSpan + 1, 2, columnCount);
+  const subCell = ws.getCell(2, safeSpan + 1);
   subCell.value = subtitle;
-  subCell.font = { name: 'Tahoma', size: 10, color: { argb: CHARCOAL } };
+  subCell.font = { name: 'Tahoma', size: 9.5, color: { argb: CHARCOAL } };
   subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: GREEN_SOFT } };
   subCell.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true };
-  ws.getRow(2).height = 28;
+  subCell.border = { bottom: { style: 'medium', color: { argb: GOLD } } };
+  ws.getRow(2).height = 26;
   ws.getRow(3).height = 10;
 }
 
@@ -781,7 +797,8 @@ async function writeChartsSheet(
     ws,
     `شركة المطعم السعودي (AL SAUDI) - الرسوم البيانية (${report.monthName} ${report.year}م)`,
     'مقارنة الطلبات الفعلية بالمستهدف الشهري على مستوى الفروع والسائقين.',
-    9
+    9,
+    1
   );
 
   // Branch summary table in Columns A-D starting at row 4
@@ -841,17 +858,16 @@ async function writeChartsSheet(
   });
 }
 
-function addLogoToAllSheets(wb: ExcelJS.Workbook, logoBuffer: ArrayBuffer | null) {
-  if (!logoBuffer) return;
+function addLogoToAllSheets(wb: ExcelJS.Workbook, logoBase64: string | null) {
+  if (!logoBase64) return;
   const logoId = wb.addImage({
-    buffer: logoBuffer,
+    base64: logoBase64,
     extension: 'png',
   });
   for (const ws of wb.worksheets) {
-    ws.getRow(3).height = 30;
     ws.addImage(logoId, {
-      tl: { col: 0, row: 2 },
-      ext: { width: 96, height: 34 },
+      tl: { col: 0.14, row: 0.16 },
+      ext: { width: 112, height: 48 },
     });
   }
 }
@@ -952,8 +968,8 @@ export async function exportTrackerWorkbook(
   const chartsWs = wb.addWorksheet(`الرسوم البيانية (${report.monthName})`);
   await writeChartsSheet(wb, chartsWs, report);
 
-  const logoBuffer = await loadLogoPngBuffer();
-  addLogoToAllSheets(wb, logoBuffer);
+  const logoBase64 = await loadLogoBase64();
+  addLogoToAllSheets(wb, logoBase64);
 
   const buffer = await wb.xlsx.writeBuffer();
   triggerDownload(
@@ -978,8 +994,8 @@ export async function exportExecutiveWorkbook(
   const chartsWs = wb.addWorksheet(`الرسوم البيانية (${report.monthName})`);
   await writeChartsSheet(wb, chartsWs, report);
 
-  const logoBuffer = await loadLogoPngBuffer();
-  addLogoToAllSheets(wb, logoBuffer);
+  const logoBase64 = await loadLogoBase64();
+  addLogoToAllSheets(wb, logoBase64);
 
   const buffer = await wb.xlsx.writeBuffer();
   triggerDownload(
