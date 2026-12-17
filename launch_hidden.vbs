@@ -38,17 +38,21 @@ If Not IsServerUp() Then
     Next
 End If
 
+On Error Resume Next
 If fso.FileExists(appDir & "\app-icon.ico") Then
     Dim localLnkPath, sc
-    localLnkPath = appDir & "\" & ChrW(1578) & ChrW(1588) & ChrW(1594) & ChrW(1610) & ChrW(1604) & "_" & ChrW(1588) & ChrW(1585) & ChrW(1603) & ChrW(1577) & "_" & ChrW(1575) & ChrW(1604) & ChrW(1605) & ChrW(1591) & ChrW(1593) & ChrW(1605) & "_" & ChrW(1575) & ChrW(1604) & ChrW(1587) & ChrW(1593) & ChrW(1608) & ChrW(1583) & ChrW(1610) & ".lnk"
+    localLnkPath = appDir & "\Al Saudi Tracker.lnk"
     If Not fso.FileExists(localLnkPath) Then
         Set sc = shell.CreateShortcut(localLnkPath)
         sc.TargetPath = "wscript.exe"
         sc.Arguments = "//nologo """ & appDir & "\launch_hidden.vbs"""
         sc.WorkingDirectory = appDir
+        sc.Description = "Al Saudi Driver & Branch Tracker"
         sc.IconLocation = appDir & "\app-icon.ico,0"
         sc.Save
     End If
 End If
+Err.Clear
+On Error GoTo 0
 
 shell.Run "http://localhost:3000", 1, False
