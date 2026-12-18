@@ -183,7 +183,7 @@ function writeMonthlySheet(ws: ExcelJS.Worksheet, report: MonthlyReportData) {
   addTitleBlock(
     ws,
     `شركة المطعم السعودي (AL SAUDI) - المتابعة الشهرية لأداء السائقين والفروع (${report.monthName} ${report.year}م)`,
-    'المستهدف يستثني أيام الإجازة السنوية المسجلة. يعرض أداء السائقين والفروع خلال الشهر.',
+    'يعرض أداء السائقين والفروع خلال الشهر؛ وتظهر أيام الإجازة السنوية للمعرفة والمتابعة دون التأثير على المستهدف.',
     headers.length
   );
   addHeaderRow(ws, 4, headers);
@@ -679,7 +679,7 @@ function writeDriverDetailSheet(ws: ExcelJS.Worksheet, report: MonthlyReportData
   addTitleBlock(
     ws,
     `شركة المطعم السعودي (AL SAUDI) - البيان التفصيلي لأداء السائقين (${report.monthName} ${report.year}م)`,
-    'المستهدف يستثني أيام الإجازة السنوية المسجلة. يعرض أداء السائق حسب فترة الإسناد خلال الشهر.',
+    'يعرض أداء السائق حسب فترة الإسناد خلال الشهر؛ وتظهر أيام الإجازة السنوية للمعرفة والمتابعة دون التأثير على المستهدف.',
     headers.length
   );
   addHeaderRow(ws, 4, headers);

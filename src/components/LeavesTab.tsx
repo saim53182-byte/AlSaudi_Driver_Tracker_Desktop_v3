@@ -105,7 +105,7 @@ export const LeavesTab: React.FC<LeavesTabProps> = ({
       </form>
 
       <p className="text-xs text-[#1F2421] px-1">
-        تُخصم الإجازة من المستهدف وتظهر في الرصد اليومي. تاريخا البداية والنهاية مشمولان.
+        تُعرض الإجازة للتعريف بحالة السائق في الرصد اليومي والتقارير فقط دون التأثير على المستهدف الشهري أو عدد الطلبات. تاريخا البداية والنهاية مشمولان.
       </p>
 
       <div className="bg-white border border-[#DCE5DF] rounded-md overflow-hidden">

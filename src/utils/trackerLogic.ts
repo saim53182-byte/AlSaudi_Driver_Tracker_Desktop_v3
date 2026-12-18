@@ -310,8 +310,7 @@ export function collectMonthData(
         (day) => day >= assignedFrom && day <= assignedTo && driverLeaves?.has(day)
       );
       const leaveDays = leaveDates.length;
-      const workingDays = Math.max(0, assignedDays - leaveDays);
-      const target = workingDays * targetPerDay;
+      const target = assignedDays * targetPerDay;
 
       const visitRaw = visitsMap.get(branch)?.visitDate ?? null;
       const visit = visitRaw && visitRaw >= start && visitRaw <= end ? visitRaw : null;
@@ -324,8 +323,8 @@ export function collectMonthData(
       let status = 'بانتظار الإدخال';
       let statusTag: ComputedDriverRow['statusTag'] = 'idle';
       if (total === 0) {
-        if (target === 0 && leaveDays > 0) {
-          status = 'إجازة سنوية طوال الفترة';
+        if (leaveDays > 0) {
+          status = leaveDays >= assignedDays ? 'إجازة سنوية طوال الفترة' : 'في إجازة سنوية';
           statusTag = 'leave';
         } else {
           status = 'بانتظار الإدخال';
