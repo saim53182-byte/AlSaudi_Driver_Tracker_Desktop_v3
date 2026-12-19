@@ -47,6 +47,22 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '20mb' }));
 
+  const pdfWorkerCandidates = [
+    path.resolve(process.cwd(), 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs'),
+    path.resolve(process.cwd(), 'public/pdf.worker.min.mjs'),
+    path.resolve(process.cwd(), 'dist/pdf.worker.min.mjs'),
+  ];
+  app.get('/pdf.worker.min.mjs', (_req, res) => {
+    const workerFile = pdfWorkerCandidates.find((p) => fs.existsSync(p));
+    if (!workerFile) {
+      res.status(404).type('text/plain').send('PDF worker not found.');
+      return;
+    }
+    res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(workerFile);
+  });
+
   const autoStopEnabled = process.env.ALSAUDI_AUTO_STOP === '1';
   let hasConnectedClient = false;
   let lastHeartbeatAt = Date.now();
