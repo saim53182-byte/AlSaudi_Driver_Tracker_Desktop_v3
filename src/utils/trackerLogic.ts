@@ -795,6 +795,53 @@ export function addDriverLeave(
   return next;
 }
 
+export function updateDriverLeave(
+  db: TrackerDatabase,
+  leaveId: number,
+  driverCodeInput: string,
+  startDate: string,
+  endDate: string,
+  note = ''
+): TrackerDatabase {
+  const driverCode = driverCodeInput.trim().toLowerCase();
+  const start = parseIsoDate(startDate);
+  const end = parseIsoDate(endDate);
+  if (!start || !end) {
+    throw new Error('التاريخ يجب أن يكون بصيغة YYYY-MM-DD.');
+  }
+  if (endDate < startDate) {
+    throw new Error('تاريخ نهاية الإجازة يجب أن يكون في يوم البداية أو بعده.');
+  }
+  if (!db.drivers.some((d) => d.code === driverCode)) {
+    throw new Error(`السائق غير موجود: ${driverCode}`);
+  }
+  const existing = db.driverLeaves.find((l) => l.id === leaveId);
+  if (!existing) {
+    throw new Error('الإجازة المحددة غير موجودة.');
+  }
+  if (
+    db.driverLeaves.some(
+      (l) =>
+        l.id !== leaveId &&
+        l.driverCode === driverCode &&
+        l.startDate <= endDate &&
+        l.endDate >= startDate
+    )
+  ) {
+    throw new Error('تتداخل هذه الفترة مع إجازة أخرى مسجلة للسائق نفسه.');
+  }
+
+  const next: TrackerDatabase = structuredClone(db);
+  const target = next.driverLeaves.find((l) => l.id === leaveId);
+  if (target) {
+    target.driverCode = driverCode;
+    target.startDate = startDate;
+    target.endDate = endDate;
+    target.note = note.trim();
+  }
+  return next;
+}
+
 export function deleteDriverLeave(db: TrackerDatabase, leaveId: number): TrackerDatabase {
   const next: TrackerDatabase = structuredClone(db);
   const before = next.driverLeaves.length;

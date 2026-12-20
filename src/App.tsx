@@ -41,6 +41,7 @@ import {
   saveDatabase,
   saveDriverNote,
   saveMonthReportSettings,
+  updateDriverLeave,
   updateMovementLog,
 } from './utils/trackerLogic';
 import {
@@ -522,6 +523,30 @@ export function App() {
       );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'تعذر تسجيل الإجازة.');
+    }
+  };
+
+  const handleUpdateLeave = (
+    leaveId: number,
+    driverCode: string,
+    startDate: string,
+    endDate: string,
+    note: string
+  ): boolean => {
+    if (!driverCode) {
+      notify('warn', 'اختر السائق الذي تريد تعديل إجازته.');
+      return false;
+    }
+    try {
+      setDb((prev) => updateDriverLeave(prev, leaveId, driverCode, startDate, endDate, note));
+      notify(
+        'success',
+        `تم تحديث الإجازة السنوية للسائق (${driverCode}) وإعادة احتساب المستهدف الفعلي.`
+      );
+      return true;
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر تعديل الإجازة.');
+      return false;
     }
   };
 
@@ -1126,6 +1151,7 @@ export function App() {
               allDriversMap={allDriversMap}
               leaves={db.driverLeaves}
               onAddLeave={handleAddLeave}
+              onUpdateLeave={handleUpdateLeave}
               onDeleteLeave={handleDeleteLeave}
             />
           )}
