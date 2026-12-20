@@ -397,8 +397,8 @@ export function collectMonthData(
       ? rows.reduce((sum, r) => sum + r.assignedDays, 0) / rows.length
       : 0;
 
-    const visitRaw = visitsMap.get(branch)?.visitDate ?? `${year}-${String(month).padStart(2, '0')}-01`;
-    const visit = visitRaw >= start && visitRaw <= end ? visitRaw : null;
+    const visitRaw = visitsMap.get(branch)?.visitDate ?? null;
+    const visit = visitRaw && visitRaw >= start && visitRaw <= end ? visitRaw : null;
     const followup = visit ? calcFollowupDate(visit, end) : null;
 
     const assignedFrom = rows.length

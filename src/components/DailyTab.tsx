@@ -170,7 +170,7 @@ export const DailyTab: React.FC<DailyTabProps> = ({
               }`}
             >
               {weekdayInfo.isFriday
-                ? `يوم ${weekdayInfo.name} (إجازة الجمعة)`
+                ? `يوم ${weekdayInfo.name} (السائقون على رأس العمل)`
                 : `يوم ${weekdayInfo.name}`}
             </span>
           )}
