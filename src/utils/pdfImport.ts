@@ -1,7 +1,12 @@
-import * as pdfjsLib from 'pdfjs-dist';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import * as pdfjsWorker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs';
 
-const PDF_WORKER_SRC = `${import.meta.env.BASE_URL}pdf.worker.min.mjs`;
-pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC;
+const globalForPdf = globalThis as typeof globalThis & {
+  pdfjsWorker?: typeof pdfjsWorker;
+};
+if (!globalForPdf.pdfjsWorker) {
+  globalForPdf.pdfjsWorker = pdfjsWorker;
+}
 
 interface TextItemPos {
   str: string;
@@ -166,7 +171,10 @@ export async function importDailyOrdersFromPdfFiles(
 
   for (const file of Array.from(files)) {
     const buffer = await file.arrayBuffer();
-    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+    const loadingTask = pdfjsLib.getDocument({
+      data: new Uint8Array(buffer),
+      disableWorkerRendering: true,
+    });
     const doc = await loadingTask.promise;
 
     try {
@@ -178,7 +186,7 @@ export async function importDailyOrdersFromPdfFiles(
         const content = await page.getTextContent();
         const items: TextItemPos[] = [];
         for (const rawItem of content.items) {
-          if ('str' in rawItem && rawItem.str.trim().length > 0) {
+          if (typeof rawItem.str === 'string' && rawItem.str.trim().length > 0) {
             items.push({
               str: rawItem.str,
               x: rawItem.transform[4],

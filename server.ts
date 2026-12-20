@@ -47,22 +47,6 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '20mb' }));
 
-  const pdfWorkerCandidates = [
-    path.resolve(process.cwd(), 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs'),
-    path.resolve(process.cwd(), 'public/pdf.worker.min.mjs'),
-    path.resolve(process.cwd(), 'dist/pdf.worker.min.mjs'),
-  ];
-  app.get('/pdf.worker.min.mjs', (_req, res) => {
-    const workerFile = pdfWorkerCandidates.find((p) => fs.existsSync(p));
-    if (!workerFile) {
-      res.status(404).type('text/plain').send('PDF worker not found.');
-      return;
-    }
-    res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(workerFile);
-  });
-
   const autoStopEnabled = process.env.ALSAUDI_AUTO_STOP === '1';
   let hasConnectedClient = false;
   let lastHeartbeatAt = Date.now();
@@ -364,11 +348,13 @@ async function startServer() {
   });
 
   if (autoStopEnabled) {
+    // Allow generous grace for background browser tab timer throttling;
+    // real browser/tab closes trigger /api/system/client-closed immediately via pagehide.
     watchdogTimer = setInterval(() => {
-      if (hasConnectedClient && !isShuttingDown && Date.now() - lastHeartbeatAt > 20000) {
+      if (hasConnectedClient && !isShuttingDown && Date.now() - lastHeartbeatAt > 15 * 60 * 1000) {
         void shutdownServer('heartbeat-timeout');
       }
-    }, 5000);
+    }, 15000);
     watchdogTimer.unref?.();
   }
 
