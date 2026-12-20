@@ -183,7 +183,7 @@ function writeMonthlySheet(ws: ExcelJS.Worksheet, report: MonthlyReportData) {
   addTitleBlock(
     ws,
     `شركة المطعم السعودي (AL SAUDI) - المتابعة الشهرية لأداء السائقين والفروع (${report.monthName} ${report.year}م)`,
-    'يعرض أداء السائقين والفروع خلال الشهر؛ وتظهر أيام الإجازة السنوية للمعرفة والمتابعة دون التأثير على المستهدف.',
+    'يعرض أداء السائقين والفروع خلال الشهر بعد خصم أيام الإجازة السنوية من المستهدف.',
     headers.length
   );
   addHeaderRow(ws, 4, headers);
@@ -228,6 +228,7 @@ function writeMonthlySheet(ws: ExcelJS.Worksheet, report: MonthlyReportData) {
         ],
         { fill, alignRight: [4, 19] }
       );
+      ws.getCell(rowNum, 12).numFmt = '#,##0';
       ws.getCell(rowNum, 15).numFmt = '0.00';
       ws.getCell(rowNum, 17).numFmt = '0.0%';
       seq++;
@@ -261,6 +262,7 @@ function writeMonthlySheet(ws: ExcelJS.Worksheet, report: MonthlyReportData) {
       { fill: GREEN_SOFT, bold: true }
     );
     ws.getCell(rowNum, 10).numFmt = '0.00';
+    ws.getCell(rowNum, 12).numFmt = '#,##0';
     ws.getCell(rowNum, 14).numFmt = '0.00';
     ws.getCell(rowNum, 15).numFmt = '0.00';
     ws.getCell(rowNum, 17).numFmt = '0.0%';
@@ -300,6 +302,7 @@ function writeMonthlySheet(ws: ExcelJS.Worksheet, report: MonthlyReportData) {
     { fill: CHARCOAL, bold: true, textColor: WHITE }
   );
   ws.getCell(rowNum, 10).numFmt = '0.00';
+  ws.getCell(rowNum, 12).numFmt = '#,##0';
   ws.getCell(rowNum, 15).numFmt = '0.00';
   ws.getCell(rowNum, 17).numFmt = '0.0%';
 }
@@ -440,7 +443,7 @@ function writeManagementSheet(ws: ExcelJS.Worksheet, report: MonthlyReportData) 
   addTitleBlock(
     ws,
     `شركة المطعم السعودي (AL SAUDI) - تقرير الإدارة الشهري (${report.monthName} ${report.year}م)`,
-    'يعرض أداء الفروع مقارنة بالمستهدف المحسوب على أيام التكليف الفعلية × 13 طلباً للسائق يومياً.',
+    'يعرض أداء الفروع مقارنة بالمستهدف المحسوب بعد خصم أيام الإجازة السنوية (أيام العمل × 13 طلباً للسائق يومياً).',
     headers.length
   );
   addHeaderRow(ws, 4, headers);
@@ -466,7 +469,10 @@ function writeManagementSheet(ws: ExcelJS.Worksheet, report: MonthlyReportData) 
       ],
       { fill: branch.average >= 11 ? GREEN_SOFT : WARN_SOFT }
     );
+    ws.getCell(rowNum, 7).numFmt = '#,##0';
+    ws.getCell(rowNum, 8).numFmt = '#,##0';
     ws.getCell(rowNum, 9).numFmt = '0.00';
+    ws.getCell(rowNum, 10).numFmt = '#,##0';
     ws.getCell(rowNum, 11).numFmt = '0.0%';
     rowNum++;
   });
@@ -492,7 +498,10 @@ function writeManagementSheet(ws: ExcelJS.Worksheet, report: MonthlyReportData) 
     ],
     { fill: CHARCOAL, bold: true, textColor: WHITE }
   );
+  ws.getCell(rowNum, 7).numFmt = '#,##0';
+  ws.getCell(rowNum, 8).numFmt = '#,##0';
   ws.getCell(rowNum, 9).numFmt = '0.00';
+  ws.getCell(rowNum, 10).numFmt = '#,##0';
   ws.getCell(rowNum, 11).numFmt = '0.0%';
 }
 
@@ -679,7 +688,7 @@ function writeDriverDetailSheet(ws: ExcelJS.Worksheet, report: MonthlyReportData
   addTitleBlock(
     ws,
     `شركة المطعم السعودي (AL SAUDI) - البيان التفصيلي لأداء السائقين (${report.monthName} ${report.year}م)`,
-    'يعرض أداء السائق حسب فترة الإسناد خلال الشهر؛ وتظهر أيام الإجازة السنوية للمعرفة والمتابعة دون التأثير على المستهدف.',
+    'يعرض أداء السائق حسب فترة الإسناد خلال الشهر بعد خصم أيام الإجازة السنوية من المستهدف.',
     headers.length
   );
   addHeaderRow(ws, 4, headers);

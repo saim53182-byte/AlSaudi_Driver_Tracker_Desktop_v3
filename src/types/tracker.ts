@@ -104,6 +104,7 @@ export interface ComputedDriverRow {
   ordersByDay: Record<string, number>;
   total: number;
   observedDays: number;
+  fullTarget: number;
   target: number;
   average: number;
   remaining: number;
@@ -121,6 +122,7 @@ export interface ComputedBranchSummary {
   assignedFrom: string | null;
   assignedTo: string | null;
   leaveDays: number;
+  fullTarget: number;
   target: number;
   total: number;
   average: number;
@@ -142,6 +144,7 @@ export interface MonthlyReportData {
   days: string[];
   branches: ComputedBranchSummary[];
   drivers: ComputedDriverRow[];
+  totalFullTarget: number;
   totalTarget: number;
   totalOrders: number;
   companyAverage: number;

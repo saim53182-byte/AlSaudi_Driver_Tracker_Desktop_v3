@@ -67,7 +67,7 @@ export const BranchesTab: React.FC<BranchesTabProps> = ({
                     {b.visit ?? '-'}
                   </td>
                   <td className="py-2.5 px-3 font-mono">{b.followup ?? '-'}</td>
-                  <td className="py-2.5 px-2.5 tabular-nums">
+                  <td className="py-2.5 px-2.5 tabular-nums font-semibold">
                     {b.target.toLocaleString('en-US')}
                   </td>
                   <td className="py-2.5 px-2.5 font-bold tabular-nums">

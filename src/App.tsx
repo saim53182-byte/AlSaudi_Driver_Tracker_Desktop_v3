@@ -516,7 +516,10 @@ export function App() {
     }
     try {
       setDb((prev) => addDriverLeave(prev, driverCode, startDate, endDate, note));
-      notify('success', `سُجلت الإجازة السنوية للسائق (${driverCode}) للعرض والمتابعة دون تعديل المستهدف.`);
+      notify(
+        'success',
+        `سُجلت الإجازة السنوية للسائق (${driverCode}) وتم خصمها من المستهدف الفعلي.`
+      );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'تعذر تسجيل الإجازة.');
     }
@@ -529,7 +532,7 @@ export function App() {
       onConfirm: () => {
         try {
           setDb((prev) => deleteDriverLeave(prev, leave.id));
-          notify('success', 'تم إلغاء الإجازة المسجلة للسائق.');
+          notify('success', 'تم إلغاء الإجازة المسجلة للسائق وإعادة احتساب المستهدف الفعلي.');
         } catch (err) {
           notify('error', err instanceof Error ? err.message : 'تعذر إلغاء الإجازة.');
         } finally {

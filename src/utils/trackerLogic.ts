@@ -310,7 +310,9 @@ export function collectMonthData(
         (day) => day >= assignedFrom && day <= assignedTo && driverLeaves?.has(day)
       );
       const leaveDays = leaveDates.length;
-      const target = assignedDays * targetPerDay;
+      const workingDays = Math.max(0, assignedDays - leaveDays);
+      const fullTarget = assignedDays * targetPerDay;
+      const target = workingDays * targetPerDay;
 
       const visitRaw = visitsMap.get(branch)?.visitDate ?? null;
       const visit = visitRaw && visitRaw >= start && visitRaw <= end ? visitRaw : null;
@@ -324,7 +326,7 @@ export function collectMonthData(
       let statusTag: ComputedDriverRow['statusTag'] = 'idle';
       if (total === 0) {
         if (leaveDays > 0) {
-          status = leaveDays >= assignedDays ? 'إجازة سنوية طوال الفترة' : 'في إجازة سنوية';
+          status = target === 0 ? 'إجازة سنوية طوال الفترة' : 'في إجازة سنوية';
           statusTag = 'leave';
         } else {
           status = 'بانتظار الإدخال';
@@ -356,6 +358,7 @@ export function collectMonthData(
         ordersByDay,
         total,
         observedDays,
+        fullTarget,
         target,
         average,
         remaining,
@@ -380,6 +383,7 @@ export function collectMonthData(
 
   const branchSummaries: ComputedBranchSummary[] = branchNames.map((branch) => {
     const rows = branchRows.get(branch) ?? [];
+    const fullTarget = rows.reduce((sum, r) => sum + r.fullTarget, 0);
     const target = rows.reduce((sum, r) => sum + r.target, 0);
     const total = rows.reduce((sum, r) => sum + r.total, 0);
     const observedRows = rows.filter((r) => r.observedDays > 0);
@@ -418,6 +422,7 @@ export function collectMonthData(
       assignedFrom,
       assignedTo,
       leaveDays: rows.reduce((sum, r) => sum + r.leaveDays, 0),
+      fullTarget,
       target,
       total,
       average,
@@ -431,6 +436,7 @@ export function collectMonthData(
     };
   });
 
+  const totalFullTarget = branchSummaries.reduce((sum, b) => sum + b.fullTarget, 0);
   const totalTarget = branchSummaries.reduce((sum, b) => sum + b.target, 0);
   const totalOrders = branchSummaries.reduce((sum, b) => sum + b.total, 0);
   const observedBranches = branchSummaries.filter((b) => b.average > 0);
@@ -458,6 +464,7 @@ export function collectMonthData(
     days,
     branches: branchSummaries,
     drivers: driverRows,
+    totalFullTarget,
     totalTarget,
     totalOrders,
     companyAverage,
