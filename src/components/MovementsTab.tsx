@@ -16,6 +16,7 @@ interface MovementsTabProps {
   onAddManualLog: (entry: Omit<DriverMovementLog, 'id' | 'createdAt'>) => void;
   onUpdateLog: (entry: DriverMovementLog) => void;
   onDeleteLog: (entry: DriverMovementLog) => void;
+  onDeleteLogsBulk: (ids: number[], scopeLabel: string, onSuccess?: () => void) => void;
 }
 
 export const MovementsTab: React.FC<MovementsTabProps> = ({
@@ -31,12 +32,14 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
   onAddManualLog,
   onUpdateLog,
   onDeleteLog,
+  onDeleteLogsBulk,
 }) => {
   const [dateFilter, setDateFilter] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState<DriverMovementLog | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
 
   const [newBranch, setNewBranch] = useState<string>(
     selectedBranch !== 'جميع الفروع' ? selectedBranch : branches[0] ?? ''
@@ -85,6 +88,54 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
       avgDuration,
     };
   }, [filteredLogs]);
+
+  const visibleSelectedIds = useMemo(
+    () => filteredLogs.filter((l) => selectedIds.has(l.id)).map((l) => l.id),
+    [filteredLogs, selectedIds]
+  );
+
+  const allVisibleSelected =
+    filteredLogs.length > 0 && visibleSelectedIds.length === filteredLogs.length;
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredLogs.map((l) => l.id)));
+    }
+  };
+
+  const toggleSelectRow = (id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleBulkDeleteClick = () => {
+    const targetIds =
+      visibleSelectedIds.length > 0
+        ? visibleSelectedIds
+        : filteredLogs.map((l) => l.id);
+    if (targetIds.length === 0) return;
+
+    const branchLabel = selectedBranch === 'جميع الفروع' ? 'جميع الفروع' : selectedBranch;
+    const dateLabel = dateFilter === 'ALL' ? 'جميع أيام الشهر' : dateFilter;
+    const searchNote = searchTerm.trim() ? ` | البحث: "${searchTerm.trim()}"` : '';
+    const scopeLabel =
+      visibleSelectedIds.length > 0
+        ? `السجلات المحددة (${targetIds.length}) — الفرع: ${branchLabel} | اليوم: ${dateLabel}`
+        : `جميع السجلات المعروضة (${targetIds.length}) — الفرع: ${branchLabel} | اليوم: ${dateLabel}${searchNote}`;
+
+    onDeleteLogsBulk(targetIds, scopeLabel, () => {
+      setSelectedIds(new Set());
+    });
+  };
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
@@ -210,6 +261,26 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
             <Plus className="w-4 h-4" />
             <span>إضافة حركة يدوياً</span>
           </button>
+
+          {filteredLogs.length > 0 && (
+            <button
+              type="button"
+              onClick={handleBulkDeleteClick}
+              className="bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] border border-[#FECACA] text-xs font-bold px-3.5 py-2 rounded transition cursor-pointer inline-flex items-center gap-1.5"
+              title={
+                visibleSelectedIds.length > 0
+                  ? 'حذف الصفوف المحددة فقط'
+                  : 'حذف جميع السجلات الظاهرة حسب الفرع واليوم والبحث'
+              }
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>
+                {visibleSelectedIds.length > 0
+                  ? `حذف المحدد (${visibleSelectedIds.length})`
+                  : `حذف السجل المعروض (${filteredLogs.length})`}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -371,6 +442,16 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
           <table className="w-full text-xs text-center border-collapse">
             <thead className="sticky top-0 z-10">
               <tr className="bg-[#0A3B2A] text-white font-bold">
+                <th className="py-2.5 px-2 w-8">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    disabled={filteredLogs.length === 0}
+                    onChange={toggleSelectAllVisible}
+                    title="تحديد / إلغاء تحديد الكل"
+                    className="cursor-pointer accent-[#0E8A4E]"
+                  />
+                </th>
                 <th className="py-2.5 px-2">م</th>
                 <th className="py-2.5 px-2.5">التاريخ</th>
                 <th className="py-2.5 px-2.5">الفرع</th>
@@ -388,7 +469,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
             <tbody>
               {filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="py-12 text-[#64746A]">
+                  <td colSpan={13} className="py-12 text-[#64746A]">
                     لا توجد سجلات حركة في هذا النطاق. اضغط «استيراد صور سجل الحركة» لقراءة ورقة أو أكثر تلقائياً أو أضف صفاً يدوياً.
                   </td>
                 </tr>
@@ -400,6 +481,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                   if (isEditing && editDraft) {
                     return (
                       <tr key={row.id} className="border-b border-[#DCE5DF] bg-[#FFFBEB]">
+                        <td className="py-1.5 px-1.5">-</td>
                         <td className="py-1.5 px-1.5 tabular-nums">{idx + 1}</td>
                         <td className="py-1.5 px-1.5">
                           <input
@@ -531,9 +613,21 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                     <tr
                       key={row.id}
                       className={`border-b border-[#DCE5DF] ${
-                        idx % 2 === 0 ? 'bg-white' : 'bg-[#F8FAF9]'
+                        selectedIds.has(row.id)
+                          ? 'bg-[#FEF2F2]'
+                          : idx % 2 === 0
+                            ? 'bg-white'
+                            : 'bg-[#F8FAF9]'
                       }`}
                     >
+                      <td className="py-2 px-2">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(row.id)}
+                          onChange={() => toggleSelectRow(row.id)}
+                          className="cursor-pointer accent-[#B91C1C]"
+                        />
+                      </td>
                       <td className="py-2 px-2 tabular-nums font-bold">{idx + 1}</td>
                       <td className="py-2 px-2.5 tabular-nums font-mono text-[11px]">
                         {row.date}

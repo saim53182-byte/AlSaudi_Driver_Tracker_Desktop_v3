@@ -4,6 +4,7 @@ import { Driver, DriverMovementLog } from '../types/tracker';
 import {
   ExtractedMovementDraftRow,
   ExtractedMovementSheet,
+  MovementBranchSource,
 } from '../utils/movementImageImport';
 
 interface SheetDraft {
@@ -11,9 +12,33 @@ interface SheetDraft {
   fileName: string;
   previewUrl: string;
   branch: string;
+  branchSource: MovementBranchSource;
   date: string;
+  dateFound: boolean;
   rows: ExtractedMovementDraftRow[];
 }
+
+const BRANCH_SOURCE_META: Record<
+  MovementBranchSource,
+  { label: string; className: string }
+> = {
+  header: {
+    label: 'من رأس الورقة',
+    className: 'bg-[#E8F6EF] text-[#0A683B] border-[#0E8A4E]/40',
+  },
+  drivers: {
+    label: 'من أسماء السائقين',
+    className: 'bg-[#E8F6EF] text-[#0A683B] border-[#0E8A4E]/40',
+  },
+  location: {
+    label: 'من مكان الطلب',
+    className: 'bg-[#FFFBEB] text-[#92400E] border-[#C7A34B]',
+  },
+  fallback: {
+    label: 'لم يُحدد بالورقة — تأكد من الفرع',
+    className: 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]',
+  },
+};
 
 interface MovementImportModalProps {
   sheets: ExtractedMovementSheet[];
@@ -61,7 +86,9 @@ export const MovementImportModal: React.FC<MovementImportModalProps> = ({
       fileName: s.fileName,
       previewUrl: s.previewUrl,
       branch: s.branch,
+      branchSource: s.branchSource,
       date: s.date,
+      dateFound: s.dateFound,
       rows: s.entries.length > 0 ? s.entries : [createEmptyRow()],
     }))
   );
@@ -136,6 +163,18 @@ export const MovementImportModal: React.FC<MovementImportModalProps> = ({
       ...s,
       rows: s.rows.filter((r) => r.tempId !== tempId),
     }));
+  };
+
+  const handleApplyBranchAndDateToAll = () => {
+    const targetBranch = currentSheet.branch;
+    const targetDate = currentSheet.date;
+    setDraftSheets((prev) =>
+      prev.map((s) => ({
+        ...s,
+        branch: targetBranch,
+        date: targetDate,
+      }))
+    );
   };
 
   const handleRemoveSheet = (idxToRemove: number) => {
@@ -273,50 +312,81 @@ export const MovementImportModal: React.FC<MovementImportModalProps> = ({
                 currentSheet.previewUrl ? 'lg:col-span-2' : 'lg:col-span-3'
               } space-y-3 min-w-0`}
             >
-              <div className="bg-[#E8F6EF] border border-[#0E8A4E]/40 rounded-md p-3 flex flex-wrap items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <label className="text-xs font-bold">الفرع:</label>
-                  <select
-                    value={branches.includes(currentSheet.branch) ? currentSheet.branch : '__custom__'}
-                    onChange={(e) => {
-                      if (e.target.value !== '__custom__') {
-                        updateCurrentSheet((s) => ({ ...s, branch: e.target.value }));
+              <div className="bg-[#E8F6EF] border border-[#0E8A4E]/40 rounded-md p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-bold">الفرع:</label>
+                    <select
+                      value={branches.includes(currentSheet.branch) ? currentSheet.branch : '__custom__'}
+                      onChange={(e) => {
+                        if (e.target.value !== '__custom__') {
+                          updateCurrentSheet((s) => ({ ...s, branch: e.target.value }));
+                        }
+                      }}
+                      className="border border-[#DCE5DF] rounded px-2.5 py-1.5 text-xs font-bold bg-white focus:outline-none focus:border-[#0E8A4E]"
+                    >
+                      {branches.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                      {!branches.includes(currentSheet.branch) && (
+                        <option value="__custom__">{currentSheet.branch || 'اختر الفرع'}</option>
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-bold">التاريخ:</label>
+                    <input
+                      type="date"
+                      value={currentSheet.date}
+                      onChange={(e) =>
+                        updateCurrentSheet((s) => ({ ...s, date: e.target.value }))
                       }
-                    }}
-                    className="border border-[#DCE5DF] rounded px-2.5 py-1.5 text-xs font-bold bg-white focus:outline-none focus:border-[#0E8A4E]"
+                      required
+                      className="border border-[#DCE5DF] rounded px-2.5 py-1.5 text-xs font-bold bg-white focus:outline-none focus:border-[#0E8A4E]"
+                    />
+                  </div>
+
+                  {draftSheets.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleApplyBranchAndDateToAll}
+                      className="bg-white hover:bg-[#F4F7F5] text-[#0A683B] border border-[#0E8A4E]/50 text-xs font-bold px-3 py-1.5 rounded cursor-pointer"
+                    >
+                      تطبيق الفرع والتاريخ على جميع الأوراق
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleAddRow}
+                    className="mr-auto bg-[#1F2421] hover:bg-[#111315] text-white text-xs font-bold px-3 py-1.5 rounded inline-flex items-center gap-1 cursor-pointer"
                   >
-                    {branches.map((b) => (
-                      <option key={b} value={b}>
-                        {b}
-                      </option>
-                    ))}
-                    {!branches.includes(currentSheet.branch) && (
-                      <option value="__custom__">{currentSheet.branch || 'اختر الفرع'}</option>
-                    )}
-                  </select>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>إضافة صف</span>
+                  </button>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <label className="text-xs font-bold">التاريخ:</label>
-                  <input
-                    type="date"
-                    value={currentSheet.date}
-                    onChange={(e) =>
-                      updateCurrentSheet((s) => ({ ...s, date: e.target.value }))
-                    }
-                    required
-                    className="border border-[#DCE5DF] rounded px-2.5 py-1.5 text-xs font-bold bg-white focus:outline-none focus:border-[#0E8A4E]"
-                  />
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                  <span
+                    className={`px-2 py-0.5 rounded border ${
+                      BRANCH_SOURCE_META[currentSheet.branchSource].className
+                    }`}
+                  >
+                    الفرع: {BRANCH_SOURCE_META[currentSheet.branchSource].label}
+                  </span>
+                  {currentSheet.dateFound ? (
+                    <span className="px-2 py-0.5 rounded border bg-[#E8F6EF] text-[#0A683B] border-[#0E8A4E]/40">
+                      التاريخ: من الورقة
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded border bg-[#FFFBEB] text-[#92400E] border-[#C7A34B]">
+                      التاريخ: غير مكتوب في الورقة — يرجى التأكد قبل الحفظ
+                    </span>
+                  )}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={handleAddRow}
-                  className="mr-auto bg-[#1F2421] hover:bg-[#111315] text-white text-xs font-bold px-3 py-1.5 rounded inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>إضافة صف</span>
-                </button>
               </div>
 
               <div className="border border-[#DCE5DF] rounded-md overflow-x-auto">

@@ -30,6 +30,7 @@ import {
   deactivateDriver,
   deleteDriverLeave,
   deleteMovementLog,
+  deleteMovementLogsBulk,
   getActiveBranches,
   getActiveDrivers,
   getDriverLeaveMap,
@@ -54,6 +55,7 @@ import { exportExecutivePdf, exportTrackerPdf } from './utils/pdfExport';
 import {
   ExtractedMovementSheet,
   MovementServerUnreachableError,
+  applyBatchBranchAndDateConsistency,
   extractMovementSheetFromImage,
 } from './utils/movementImageImport';
 import { DashboardTab } from './components/DashboardTab';
@@ -433,7 +435,7 @@ export function App() {
       }
 
       if (succeededSheets.length > 0) {
-        setPendingMovementSheets(succeededSheets);
+        setPendingMovementSheets(applyBatchBranchAndDateConsistency(succeededSheets));
       }
 
       if (failedMessages.length > 0) {
@@ -500,6 +502,24 @@ export function App() {
         setDb((prev) => deleteMovementLog(prev, entry.id));
         setConfirmState(null);
         notify('success', 'تم حذف سجل الحركة.');
+      },
+    });
+  };
+
+  const handleDeleteMovementsBulk = (
+    ids: number[],
+    scopeLabel: string,
+    onSuccess?: () => void
+  ) => {
+    if (ids.length === 0) return;
+    setConfirmState({
+      title: 'تأكيد حذف سجل كامل',
+      message: `هل تريد حذف ${scopeLabel}؟\n(لا يمكن التراجع عن هذا الإجراء بعد التأكيد)`,
+      onConfirm: () => {
+        setDb((prev) => deleteMovementLogsBulk(prev, ids));
+        setConfirmState(null);
+        onSuccess?.();
+        notify('success', `تم حذف ${ids.length} سجل من سجل حركة السائقين.`);
       },
     });
   };
@@ -1194,6 +1214,7 @@ export function App() {
               onAddManualLog={handleAddManualMovement}
               onUpdateLog={handleUpdateMovement}
               onDeleteLog={handleDeleteMovement}
+              onDeleteLogsBulk={handleDeleteMovementsBulk}
             />
           )}
 

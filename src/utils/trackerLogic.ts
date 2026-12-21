@@ -963,6 +963,14 @@ export function deleteMovementLog(db: TrackerDatabase, id: number): TrackerDatab
   return next;
 }
 
+export function deleteMovementLogsBulk(db: TrackerDatabase, ids: number[]): TrackerDatabase {
+  if (ids.length === 0) return db;
+  const idSet = new Set(ids);
+  const next: TrackerDatabase = structuredClone(db);
+  next.driverMovementLogs = (next.driverMovementLogs ?? []).filter((item) => !idSet.has(item.id));
+  return next;
+}
+
 // ---------------- Clipboard Parsing ----------------
 
 function normalizeArabicDigits(value: string): string {

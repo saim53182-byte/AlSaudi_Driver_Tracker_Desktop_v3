@@ -231,20 +231,24 @@ async function startServer() {
 
       const prompt = [
         'اقرأ صورة ورقة "سجل حركة السائقين" المكتوبة بخط اليد بدقة عالية.',
-        'استخرج اسم الفرع، والتاريخ بصيغة YYYY-MM-DD (حوّل الأرقام العربية الهندية مثل ١٦/١٢/٢٠٢٦ إلى 2026-12-16)، وكل صف مكتوب في الجدول.',
+        'أولاً — تحديد الفرع والتاريخ:',
+        '- انظر أولاً إلى خانة "الفرع:" في أعلى الورقة. إذا كان اسم الفرع مكتوباً بوضوح، اكتبه في branch وضع branchSource = "header".',
+        '- إذا كانت خانة "الفرع:" فارغة أو غير مكتوبة أو غير مقروءة، فلا تترك branch فارغاً ولا تختر فرعاً عشوائياً؛ بل استنتج الفرع من أسماء السائقين المكتوبين في الجدول ومطابقتهم بقائمة السائقين أدناه (الأغلبية). إذا تعرّفت على الفرع من السائقين ضع branchSource = "drivers".',
+        '- إذا لم تكفِ أسماء السائقين لتحديد الفرع، استنتج الفرع من أسماء الأحياء المتكررة في عمود "مكان الطلب" وضع branchSource = "location". وإذا تعذر تحديده تماماً اترك branch فارغاً "" وضع branchSource = "unknown".',
+        '- التاريخ: استخرج التاريخ بصيغة YYYY-MM-DD (حوّل الأرقام العربية الهندية مثل ١٦/١٢/٢٠٢٦ إلى 2026-12-16) **فقط إذا كان هناك تاريخ مكتوب فعلاً في الورقة** وضع dateFound = true. إذا لم يوجد أي تاريخ مكتوب على الورقة، فاترك date فارغاً "" وضع dateFound = false ولا تخترع أو تخمّن تاريخاً من عندك.',
         'أعمدة الورقة من اليمين إلى اليسار هي:',
         '1) اسم السائق',
         '2) رقم الفاتورة (قد يكون رقماً واحداً أو عدة أرقام مثل 67-66 و 65؛ حوّل جميع الأرقام إلى أرقام إنجليزية واضحة)',
         '3) وقت الطلب (بصيغة HH:MM مثل 12:05 أو 11:54)',
-        '4) مكان الطلب (الحي أو الجهة مثل الوزارات العليا، العليا، السليمانية)',
+        '4) مكان الطلب (الحي أو الجهة مثل الوزارات العليا، العليا، السليمانية، الرمال، المونسية)',
         '5) وقت خروج السائق (بصيغة HH:MM أو فارغ إذا لم يُكتب، مثل 12,5 بعد 11:54 تعني 12:05)',
         '6) وقت العودة (بصيغة HH:MM أو فارغ إذا لم يُكتب)',
         '7) حالة الطلب (أو فارغ إذا لم يُكتب)',
         branches.length > 0
-          ? `قائمة الفروع المعتمدة في النظام: ${branches.join('، ')}. طابق اسم الفرع المكتوب مع أقرب فرع مطابق إن وُجد.`
+          ? `قائمة الفروع المعتمدة في النظام: ${branches.join('، ')}. طابق اسم الفرع المكتوب أو المستنتج مع الاسم الرسمي المطابق تماماً من هذه القائمة.`
           : '',
         driversReference
-          ? `قائمة السائقين المعتمدين في النظام:\n${driversReference}\nإذا تطابق الاسم المكتوب بخط اليد بوضوح مع أحد سائقي نفس الفرع (مثل "يونس" -> "يونس المحمودي" em-0130، أو "سليم" -> "محمد سليم" em-0132)، ضع كود السائق في matchedDriverCode. أما إذا لم يوجد تطابق واضح في نفس الفرع (مثلاً اسم "عيسى" غير مسجل في فرع الضباب)، فاترك matchedDriverCode فارغاً "" واحتفظ بالاسم المكتوب كما هو في driverName.`
+          ? `قائمة السائقين المعتمدين في النظام:\n${driversReference}\nطابق الاسم المكتوب بخط اليد مع السائق الصحيح في القائمة (حتى لو كانت خانة "الفرع:" في أعلى الورقة فارغة؛ مثل "وسيم" -> em-0136، "مهند" -> em-0114، "ماجد" -> em-0111، "عبد الباسط" -> em-0138، "العربي" أو "عبد العليم" -> em-0137، "يونس" -> em-0130، "سليم" -> em-0132)، وضع كود السائق في matchedDriverCode. أما إذا لم يوجد تطابق واضح أو كان الاسم غريباً أو مبهماً (مثل كلمة "حجب") فاترك matchedDriverCode فارغاً "" واحتفظ بالنص المكتوب كما هو في driverName.`
           : '',
         'لا تُنشئ صفوفاً فارغة؛ أعد فقط الصفوف التي تحتوي على بيانات مكتوبة.',
       ]
@@ -306,11 +310,20 @@ async function startServer() {
             properties: {
               branch: {
                 type: 'string',
-                description: 'اسم الفرع المستخرج من أعلى الورقة',
+                description: 'اسم الفرع المستخرج من أعلى الورقة أو المستنتج من السائقين/الأماكن',
+              },
+              branchSource: {
+                type: 'string',
+                enum: ['header', 'drivers', 'location', 'unknown'],
+                description: 'مصدر معرفة الفرع: header إذا كان مكتوباً في أعلى الورقة، drivers إذا استُنتج من السائقين، location من مكان الطلب، unknown إذا تعذر تحديده',
               },
               date: {
                 type: 'string',
-                description: 'التاريخ بصيغة YYYY-MM-DD',
+                description: 'التاريخ بصيغة YYYY-MM-DD إن كان مكتوباً في الورقة فقط، وإلا فارغ ""',
+              },
+              dateFound: {
+                type: 'boolean',
+                description: 'true فقط إذا كان هناك تاريخ مكتوب فعلاً في الورقة، وإلا false',
               },
               entries: {
                 type: 'array',
@@ -340,7 +353,7 @@ async function startServer() {
                 },
               },
             },
-            required: ['branch', 'date', 'entries'],
+            required: ['branch', 'branchSource', 'date', 'dateFound', 'entries'],
           },
         },
           });
@@ -366,7 +379,9 @@ async function startServer() {
 
       const parsed = JSON.parse(rawJson) as {
         branch?: string;
+        branchSource?: 'header' | 'drivers' | 'location' | 'unknown';
         date?: string;
+        dateFound?: boolean;
         entries?: Array<{
           driverName?: string;
           matchedDriverCode?: string;
@@ -400,9 +415,20 @@ async function startServer() {
             row.returnTime
         );
 
+      const cleanedDate = normalizeDigits(String(parsed.date ?? '').trim());
+      const validSource =
+        parsed.branchSource === 'header' ||
+        parsed.branchSource === 'drivers' ||
+        parsed.branchSource === 'location' ||
+        parsed.branchSource === 'unknown'
+          ? parsed.branchSource
+          : 'unknown';
+
       res.json({
         branch: String(parsed.branch ?? '').trim(),
-        date: normalizeDigits(String(parsed.date ?? '').trim()),
+        branchSource: validSource,
+        date: cleanedDate,
+        dateFound: Boolean(parsed.dateFound && /^\d{4}-\d{2}-\d{2}$/.test(cleanedDate)),
         entries: cleanedEntries,
       });
     } catch (err) {
