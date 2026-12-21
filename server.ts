@@ -36,34 +36,42 @@ function normalizeDigits(value: string): string {
 
 function loadLocalEnvIfNeeded(): void {
   if (process.env.GEMINI_API_KEY?.trim()) return;
-  const envPath = path.resolve(process.cwd(), '.env');
-  if (!fs.existsSync(envPath)) return;
-  try {
-    const raw = fs.readFileSync(envPath, 'utf8');
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx <= 0) continue;
-      const key = trimmed.slice(0, eqIdx).trim();
-      if (!key || process.env[key] !== undefined) continue;
-      let val = trimmed.slice(eqIdx + 1).trim();
-      if (
-        (val.startsWith('"') && val.endsWith('"')) ||
-        (val.startsWith("'") && val.endsWith("'"))
-      ) {
-        val = val.slice(1, -1);
+  for (const filename of ['.env.local', '.env']) {
+    const envPath = path.resolve(process.cwd(), filename);
+    if (!fs.existsSync(envPath)) continue;
+    try {
+      const raw = fs.readFileSync(envPath, 'utf8').replace(/^\uFEFF/, '');
+      for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.replace(/^\uFEFF/, '').trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const eqIdx = trimmed.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const key = trimmed.slice(0, eqIdx).trim();
+        if (!key || process.env[key]?.trim()) continue;
+        let val = trimmed.slice(eqIdx + 1).trim();
+        if (
+          (val.startsWith('"') && val.endsWith('"')) ||
+          (val.startsWith("'") && val.endsWith("'"))
+        ) {
+          val = val.slice(1, -1).trim();
+        }
+        if (val) {
+          process.env[key] = val;
+        }
       }
-      process.env[key] = val;
+      if (process.env.GEMINI_API_KEY?.trim()) return;
+    } catch {
+      // Ignore unreadable env files
     }
-  } catch {
-    // Ignore unreadable .env files
   }
 }
 
 loadLocalEnvIfNeeded();
 
 function getGeminiClient(): GoogleGenAI | null {
+  if (!process.env.GEMINI_API_KEY?.trim()) {
+    loadLocalEnvIfNeeded();
+  }
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
   return new GoogleGenAI({
@@ -202,7 +210,7 @@ async function startServer() {
       if (!ai) {
         res.status(503).json({
           error:
-            'مفتاح خدمة قراءة الصور غير مهيأ على الخادم (GEMINI_API_KEY). يرجى التحقق من إعدادات البيئة.',
+            'مفتاح خدمة قراءة الصور غير مهيأ على الخادم المحلي (GEMINI_API_KEY). لتشغيلها محلياً أضف ملف .env بجانب البرنامج يحتوي على GEMINI_API_KEY=مفتاحك، أو افتح رابط التطبيق السحابي.',
         });
         return;
       }

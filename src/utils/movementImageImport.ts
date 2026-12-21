@@ -172,6 +172,12 @@ export async function extractMovementSheetFromImage(
     );
   }
 
+  if (response.status === 503 || response.status === 401 || response.status === 403) {
+    throw new MovementServerUnreachableError(
+      payload.error || 'مفتاح خدمة قراءة الصور غير مهيأ أو غير صالح (GEMINI_API_KEY).'
+    );
+  }
+
   if (!response.ok) {
     throw new Error(payload.error || `تعذر استخراج البيانات من صورة الورقة (${file.name}).`);
   }
