@@ -34,6 +34,35 @@ function normalizeDigits(value: string): string {
     .replace(/[\u06F0-\u06F9]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0));
 }
 
+function loadLocalEnvIfNeeded(): void {
+  if (process.env.GEMINI_API_KEY?.trim()) return;
+  const envPath = path.resolve(process.cwd(), '.env');
+  if (!fs.existsSync(envPath)) return;
+  try {
+    const raw = fs.readFileSync(envPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      if (!key || process.env[key] !== undefined) continue;
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      process.env[key] = val;
+    }
+  } catch {
+    // Ignore unreadable .env files
+  }
+}
+
+loadLocalEnvIfNeeded();
+
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
@@ -45,16 +74,34 @@ function getGeminiClient(): GoogleGenAI | null {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '20mb' }));
+  app.use(express.json({ limit: '35mb' }));
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (
+        err &&
+        typeof err === 'object' &&
+        'type' in err &&
+        (err as { type?: string }).type === 'entity.too.large'
+      ) {
+        res.status(413).json({
+          error: 'حجم الصورة المرفقة كبير جداً. يرجى اختيار صورة أصغر أو أقل دقة ثم المحاولة مجدداً.',
+        });
+        return;
+      }
+      next(err);
+    }
+  );
 
   const autoStopEnabled = process.env.ALSAUDI_AUTO_STOP === '1';
-  let hasConnectedClient = false;
-  let lastHeartbeatAt = Date.now();
   let pendingCloseTimer: ReturnType<typeof setTimeout> | null = null;
   let isShuttingDown = false;
   let viteServer: { close: () => Promise<void> } | null = null;
   let httpServer: ReturnType<typeof app.listen> | null = null;
-  let watchdogTimer: ReturnType<typeof setInterval> | null = null;
 
   const shutdownServer = async (reason: string) => {
     if (isShuttingDown) return;
@@ -63,10 +110,6 @@ async function startServer() {
     if (pendingCloseTimer) {
       clearTimeout(pendingCloseTimer);
       pendingCloseTimer = null;
-    }
-    if (watchdogTimer) {
-      clearInterval(watchdogTimer);
-      watchdogTimer = null;
     }
 
     console.log(`Shutting down Al Saudi Tracker server (${reason})...`);
@@ -110,8 +153,6 @@ async function startServer() {
       res.status(503).json({ ok: false, autoStopEnabled, shuttingDown: true });
       return;
     }
-    hasConnectedClient = true;
-    lastHeartbeatAt = Date.now();
     if (pendingCloseTimer) {
       clearTimeout(pendingCloseTimer);
       pendingCloseTimer = null;
@@ -126,7 +167,7 @@ async function startServer() {
       }
       pendingCloseTimer = setTimeout(() => {
         void shutdownServer('browser-closed');
-      }, 6000);
+      }, 10000);
       pendingCloseTimer.unref?.();
     }
     res.status(204).end();
@@ -313,7 +354,23 @@ async function startServer() {
         entries: cleanedEntries,
       });
     } catch (err) {
+      const status =
+        err && typeof err === 'object' && 'status' in err
+          ? Number((err as { status?: unknown }).status)
+          : 500;
       const message = err instanceof Error ? err.message : 'حدث خطأ أثناء قراءة الصورة.';
+      if (status === 429) {
+        res.status(429).json({
+          error: 'تم تجاوز حد الطلبات المؤقت لخدمة قراءة الصور. انتظر قليلاً ثم حاول مجدداً.',
+        });
+        return;
+      }
+      if (status === 401 || status === 403) {
+        res.status(status).json({
+          error: 'مفتاح خدمة قراءة الصور غير صالح أو لا يملك الصلاحية المطلوبة (GEMINI_API_KEY).',
+        });
+        return;
+      }
       res.status(500).json({ error: `تعذر تحليل صورة سجل الحركة: ${message}` });
     }
   });
@@ -347,16 +404,10 @@ async function startServer() {
     );
   });
 
-  if (autoStopEnabled) {
-    // Allow generous grace for background browser tab timer throttling;
-    // real browser/tab closes trigger /api/system/client-closed immediately via pagehide.
-    watchdogTimer = setInterval(() => {
-      if (hasConnectedClient && !isShuttingDown && Date.now() - lastHeartbeatAt > 15 * 60 * 1000) {
-        void shutdownServer('heartbeat-timeout');
-      }
-    }, 15000);
-    watchdogTimer.unref?.();
-  }
+  // Do not auto-kill on idle heartbeat timeouts: PC sleep or browser tab throttling
+  // previously stopped the server while the user still had the app open (causing Failed to fetch).
+  // Real tab/browser closes trigger /api/system/client-closed via pagehide, and the user also has
+  // the explicit shutdown button.
 
   process.once('SIGINT', () => {
     void shutdownServer('SIGINT');

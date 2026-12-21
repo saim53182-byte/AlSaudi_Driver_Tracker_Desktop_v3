@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { Driver, DriverMovementLog } from '../types/tracker';
 import {
@@ -6,8 +6,17 @@ import {
   ExtractedMovementSheet,
 } from '../utils/movementImageImport';
 
+interface SheetDraft {
+  id: string;
+  fileName: string;
+  previewUrl: string;
+  branch: string;
+  date: string;
+  rows: ExtractedMovementDraftRow[];
+}
+
 interface MovementImportModalProps {
-  sheet: ExtractedMovementSheet;
+  sheets: ExtractedMovementSheet[];
   branches: string[];
   drivers: Driver[];
   onClose: () => void;
@@ -16,52 +25,94 @@ interface MovementImportModalProps {
   ) => void;
 }
 
+function createEmptyRow(): ExtractedMovementDraftRow {
+  return {
+    tempId: `empty_${Date.now()}_${Math.random()}`,
+    driverCode: '',
+    driverName: '',
+    invoiceNumber: '',
+    orderTime: '',
+    location: '',
+    exitTime: '',
+    returnTime: '',
+    orderStatus: '',
+  };
+}
+
+function isRowValid(r: ExtractedMovementDraftRow): boolean {
+  return Boolean(
+    r.driverName.trim() ||
+      r.invoiceNumber.trim() ||
+      r.location.trim() ||
+      r.orderTime.trim()
+  );
+}
+
 export const MovementImportModal: React.FC<MovementImportModalProps> = ({
-  sheet,
+  sheets,
   branches,
   drivers,
   onClose,
   onConfirmSave,
 }) => {
-  const [branch, setBranch] = useState(sheet.branch);
-  const [date, setDate] = useState(sheet.date);
-  const [rows, setRows] = useState<ExtractedMovementDraftRow[]>(
-    sheet.entries.length > 0
-      ? sheet.entries
-      : [
-          {
-            tempId: `empty_${Date.now()}`,
-            driverCode: '',
-            driverName: '',
-            invoiceNumber: '',
-            orderTime: '',
-            location: '',
-            exitTime: '',
-            returnTime: '',
-            orderStatus: '',
-          },
-        ]
+  const [draftSheets, setDraftSheets] = useState<SheetDraft[]>(() =>
+    sheets.map((s, idx) => ({
+      id: `sheet_${idx}_${Date.now()}`,
+      fileName: s.fileName,
+      previewUrl: s.previewUrl,
+      branch: s.branch,
+      date: s.date,
+      rows: s.entries.length > 0 ? s.entries : [createEmptyRow()],
+    }))
   );
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  const safeIndex = Math.min(activeIndex, Math.max(0, draftSheets.length - 1));
+  const currentSheet = draftSheets[safeIndex];
 
   const branchDrivers = useMemo(() => {
-    const inBranch = drivers.filter((d) => d.branch === branch);
+    if (!currentSheet) return drivers;
+    const inBranch = drivers.filter((d) => d.branch === currentSheet.branch);
     return inBranch.length > 0 ? inBranch : drivers;
-  }, [drivers, branch]);
+  }, [drivers, currentSheet]);
+
+  const totalValidRows = useMemo(
+    () => draftSheets.reduce((sum, s) => sum + s.rows.filter(isRowValid).length, 0),
+    [draftSheets]
+  );
+
+  if (!currentSheet) return null;
+
+  const updateCurrentSheet = (updater: (sheet: SheetDraft) => SheetDraft) => {
+    setDraftSheets((prev) => prev.map((s, idx) => (idx === safeIndex ? updater(s) : s)));
+  };
 
   const updateRow = (
     tempId: string,
     field: keyof ExtractedMovementDraftRow,
     value: string
   ) => {
-    setRows((prev) =>
-      prev.map((row) => (row.tempId === tempId ? { ...row, [field]: value } : row))
-    );
+    updateCurrentSheet((s) => ({
+      ...s,
+      rows: s.rows.map((row) => (row.tempId === tempId ? { ...row, [field]: value } : row)),
+    }));
   };
 
   const handleLinkDriver = (tempId: string, code: string) => {
     const drv = drivers.find((d) => d.code === code);
-    setRows((prev) =>
-      prev.map((row) =>
+    updateCurrentSheet((s) => ({
+      ...s,
+      rows: s.rows.map((row) =>
         row.tempId === tempId
           ? {
               ...row,
@@ -69,56 +120,60 @@ export const MovementImportModal: React.FC<MovementImportModalProps> = ({
               driverName: drv ? drv.name : row.driverName,
             }
           : row
-      )
-    );
+      ),
+    }));
   };
 
   const handleAddRow = () => {
-    setRows((prev) => [
-      ...prev,
-      {
-        tempId: `manual_${Date.now()}_${Math.random()}`,
-        driverCode: '',
-        driverName: '',
-        invoiceNumber: '',
-        orderTime: '',
-        location: '',
-        exitTime: '',
-        returnTime: '',
-        orderStatus: '',
-      },
-    ]);
+    updateCurrentSheet((s) => ({
+      ...s,
+      rows: [...s.rows, createEmptyRow()],
+    }));
   };
 
   const handleDeleteRow = (tempId: string) => {
-    setRows((prev) => prev.filter((r) => r.tempId !== tempId));
+    updateCurrentSheet((s) => ({
+      ...s,
+      rows: s.rows.filter((r) => r.tempId !== tempId),
+    }));
+  };
+
+  const handleRemoveSheet = (idxToRemove: number) => {
+    setDraftSheets((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((_, idx) => idx !== idxToRemove);
+      setActiveIndex((cur) => {
+        if (cur >= next.length) return next.length - 1;
+        if (idxToRemove < cur) return cur - 1;
+        return cur;
+      });
+      return next;
+    });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const validRows = rows.filter(
-      (r) =>
-        r.driverName.trim() ||
-        r.invoiceNumber.trim() ||
-        r.location.trim() ||
-        r.orderTime.trim()
-    );
-    if (validRows.length === 0) return;
-    onConfirmSave(
-      validRows.map((r) => ({
-        date,
-        branch,
-        driverCode: r.driverCode,
-        driverName: r.driverName,
-        invoiceNumber: r.invoiceNumber,
-        orderTime: r.orderTime,
-        location: r.location,
-        exitTime: r.exitTime,
-        returnTime: r.returnTime,
-        orderStatus: r.orderStatus,
-        sourceImageName: sheet.fileName,
-      }))
-    );
+    const entries: Array<Omit<DriverMovementLog, 'id' | 'createdAt'>> = [];
+    for (const s of draftSheets) {
+      for (const r of s.rows) {
+        if (!isRowValid(r)) continue;
+        entries.push({
+          date: s.date,
+          branch: s.branch,
+          driverCode: r.driverCode,
+          driverName: r.driverName,
+          invoiceNumber: r.invoiceNumber,
+          orderTime: r.orderTime,
+          location: r.location,
+          exitTime: r.exitTime,
+          returnTime: r.returnTime,
+          orderStatus: r.orderStatus,
+          sourceImageName: s.fileName,
+        });
+      }
+    }
+    if (entries.length === 0) return;
+    onConfirmSave(entries);
   };
 
   return (
@@ -127,33 +182,85 @@ export const MovementImportModal: React.FC<MovementImportModalProps> = ({
         <div className="bg-[#111315] text-white px-4 py-3 flex items-center justify-between border-b-2 border-[#C7A34B]">
           <div>
             <h3 className="text-sm font-bold">
-              مراجعة واعتماد سجل حركة السائقين المستخرج من الصورة
+              {draftSheets.length > 1
+                ? `مراجعة واعتماد سجلات حركة السائقين (${draftSheets.length} أوراق)`
+                : 'مراجعة واعتماد سجل حركة السائقين المستخرج من الصورة'}
             </h3>
             <p className="text-[11px] text-[#A7F3D0] mt-0.5">
-              {sheet.fileName} — يمكنك تعديل أي خانة أو ربط اسم السائق بالكود المعتمد قبل الحفظ
+              {currentSheet.fileName} — يمكنك تعديل أي خانة أو ربط اسم السائق بالكود المعتمد قبل الحفظ
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="text-white/80 hover:text-white p-1 cursor-pointer"
+            title="إغلاق"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
+        {/* Sheet Tabs when multiple images are uploaded */}
+        {draftSheets.length > 1 && (
+          <div className="bg-[#F4F7F5] border-b border-[#DCE5DF] px-4 py-2 flex items-center gap-2 overflow-x-auto">
+            {draftSheets.map((s, idx) => {
+              const isActive = idx === safeIndex;
+              const validCount = s.rows.filter(isRowValid).length;
+              return (
+                <div
+                  key={s.id}
+                  className={`inline-flex items-center rounded border text-xs font-bold whitespace-nowrap transition ${
+                    isActive
+                      ? 'bg-[#0A3B2A] text-white border-[#0A3B2A]'
+                      : 'bg-white text-[#1F2421] border-[#DCE5DF] hover:bg-[#E8F6EF]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveIndex(idx)}
+                    className="px-3 py-1.5 cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <span>
+                      ورقة {idx + 1}: {s.fileName}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] tabular-nums ${
+                        isActive ? 'bg-[#0E8A4E] text-white' : 'bg-[#E8F6EF] text-[#0A683B]'
+                      }`}
+                    >
+                      {validCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveSheet(idx)}
+                    className={`pl-2 pr-1 py-1.5 cursor-pointer ${
+                      isActive
+                        ? 'text-white/75 hover:text-white'
+                        : 'text-[#64746A] hover:text-[#B91C1C]'
+                    }`}
+                    title="إزالة هذه الورقة من المراجعة"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             {/* Image preview */}
-            {sheet.previewUrl && (
+            {currentSheet.previewUrl && (
               <div className="lg:col-span-1 bg-[#F4F7F5] border border-[#DCE5DF] rounded-md p-2 flex flex-col">
                 <span className="text-[11px] font-bold text-[#0A683B] mb-1.5">
-                  صورة الورقة المرفقة:
+                  صورة الورقة المرفقة ({safeIndex + 1} / {draftSheets.length}):
                 </span>
                 <div className="overflow-auto max-h-[420px] rounded border border-[#DCE5DF] bg-white">
                   <img
-                    src={sheet.previewUrl}
-                    alt="ورقة سجل حركة السائقين"
+                    src={currentSheet.previewUrl}
+                    alt={`ورقة سجل حركة السائقين ${safeIndex + 1}`}
                     className="w-full h-auto object-contain"
                   />
                 </div>
@@ -163,16 +270,18 @@ export const MovementImportModal: React.FC<MovementImportModalProps> = ({
             {/* Extracted form + table */}
             <div
               className={`${
-                sheet.previewUrl ? 'lg:col-span-2' : 'lg:col-span-3'
+                currentSheet.previewUrl ? 'lg:col-span-2' : 'lg:col-span-3'
               } space-y-3 min-w-0`}
             >
               <div className="bg-[#E8F6EF] border border-[#0E8A4E]/40 rounded-md p-3 flex flex-wrap items-center gap-4">
                 <div className="flex items-center gap-2">
                   <label className="text-xs font-bold">الفرع:</label>
                   <select
-                    value={branches.includes(branch) ? branch : '__custom__'}
+                    value={branches.includes(currentSheet.branch) ? currentSheet.branch : '__custom__'}
                     onChange={(e) => {
-                      if (e.target.value !== '__custom__') setBranch(e.target.value);
+                      if (e.target.value !== '__custom__') {
+                        updateCurrentSheet((s) => ({ ...s, branch: e.target.value }));
+                      }
                     }}
                     className="border border-[#DCE5DF] rounded px-2.5 py-1.5 text-xs font-bold bg-white focus:outline-none focus:border-[#0E8A4E]"
                   >
@@ -181,8 +290,8 @@ export const MovementImportModal: React.FC<MovementImportModalProps> = ({
                         {b}
                       </option>
                     ))}
-                    {!branches.includes(branch) && (
-                      <option value="__custom__">{branch || 'اختر الفرع'}</option>
+                    {!branches.includes(currentSheet.branch) && (
+                      <option value="__custom__">{currentSheet.branch || 'اختر الفرع'}</option>
                     )}
                   </select>
                 </div>
@@ -191,8 +300,10 @@ export const MovementImportModal: React.FC<MovementImportModalProps> = ({
                   <label className="text-xs font-bold">التاريخ:</label>
                   <input
                     type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
+                    value={currentSheet.date}
+                    onChange={(e) =>
+                      updateCurrentSheet((s) => ({ ...s, date: e.target.value }))
+                    }
                     required
                     className="border border-[#DCE5DF] rounded px-2.5 py-1.5 text-xs font-bold bg-white focus:outline-none focus:border-[#0E8A4E]"
                   />
@@ -225,7 +336,7 @@ export const MovementImportModal: React.FC<MovementImportModalProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((row, idx) => (
+                    {currentSheet.rows.map((row, idx) => (
                       <tr key={row.tempId} className="border-b border-[#DCE5DF] bg-white">
                         <td className="py-1.5 px-1.5 tabular-nums font-bold">{idx + 1}</td>
                         <td className="py-1.5 px-1.5">
@@ -333,9 +444,12 @@ export const MovementImportModal: React.FC<MovementImportModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-bold rounded bg-[#0E8A4E] hover:bg-[#0A683B] text-white cursor-pointer"
+              disabled={totalValidRows === 0}
+              className="px-5 py-2 text-xs font-bold rounded bg-[#0E8A4E] hover:bg-[#0A683B] disabled:opacity-50 text-white cursor-pointer"
             >
-              اعتماد وحفظ في سجل حركة السائقين ({rows.length})
+              {draftSheets.length > 1
+                ? `اعتماد وحفظ جميع الأوراق (${totalValidRows})`
+                : `اعتماد وحفظ في سجل حركة السائقين (${totalValidRows})`}
             </button>
           </div>
         </form>

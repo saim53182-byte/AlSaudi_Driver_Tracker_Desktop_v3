@@ -11,7 +11,8 @@ interface MovementsTabProps {
   selectedBranch: string;
   defaultDate: string;
   isExtractingImage: boolean;
-  onImportMovementImage: (file: File) => Promise<void>;
+  extractProgress?: { current: number; total: number } | null;
+  onImportMovementImages: (files: File[]) => Promise<void>;
   onAddManualLog: (entry: Omit<DriverMovementLog, 'id' | 'createdAt'>) => void;
   onUpdateLog: (entry: DriverMovementLog) => void;
   onDeleteLog: (entry: DriverMovementLog) => void;
@@ -25,7 +26,8 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
   selectedBranch,
   defaultDate,
   isExtractingImage,
-  onImportMovementImage,
+  extractProgress,
+  onImportMovementImages,
   onAddManualLog,
   onUpdateLog,
   onDeleteLog,
@@ -85,10 +87,10 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
   }, [filteredLogs]);
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
-    if (!file) return;
-    await onImportMovementImage(file);
+    if (files.length === 0) return;
+    await onImportMovementImages(files);
   };
 
   const handleManualSubmit = (e: React.FormEvent) => {
@@ -129,6 +131,17 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
     setEditDraft(null);
   };
 
+  const handleEditKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveEdit();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setEditingId(null);
+      setEditDraft(null);
+    }
+  };
+
   return (
     <div className="space-y-3">
       {/* Controls Bar */}
@@ -164,6 +177,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
             ref={imageInputRef}
             type="file"
             accept="image/*"
+            multiple
             className="hidden"
             onChange={handleImageChange}
           />
@@ -171,13 +185,16 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
             type="button"
             disabled={isExtractingImage}
             onClick={() => imageInputRef.current?.click()}
+            title="يمكنك اختيار صورة واحدة أو أكثر دفعة واحدة"
             className="bg-[#0E8A4E] hover:bg-[#0A683B] disabled:opacity-60 text-white text-xs font-bold px-3.5 py-2 rounded transition cursor-pointer inline-flex items-center gap-1.5"
           >
             <Camera className="w-4 h-4" />
             <span>
               {isExtractingImage
-                ? 'جارٍ قراءة الورقة...'
-                : 'استيراد صورة سجل الحركة'}
+                ? extractProgress && extractProgress.total > 1
+                  ? `جارٍ قراءة الورقة (${extractProgress.current} / ${extractProgress.total})...`
+                  : 'جارٍ قراءة الورقة...'
+                : 'استيراد صور سجل الحركة'}
             </span>
           </button>
 
@@ -372,7 +389,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
               {filteredLogs.length === 0 ? (
                 <tr>
                   <td colSpan={12} className="py-12 text-[#64746A]">
-                    لا توجد سجلات حركة في هذا النطاق. اضغط «استيراد صورة سجل الحركة» لقراءة الورقة تلقائياً أو أضف صفاً يدوياً.
+                    لا توجد سجلات حركة في هذا النطاق. اضغط «استيراد صور سجل الحركة» لقراءة ورقة أو أكثر تلقائياً أو أضف صفاً يدوياً.
                   </td>
                 </tr>
               ) : (
@@ -389,6 +406,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                             type="date"
                             value={editDraft.date}
                             onChange={(e) => setEditDraft({ ...editDraft, date: e.target.value })}
+                            onKeyDown={handleEditKeyDown}
                             className="border border-[#DCE5DF] rounded px-1.5 py-1 text-xs bg-white"
                           />
                         </td>
@@ -396,6 +414,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                           <select
                             value={editDraft.branch}
                             onChange={(e) => setEditDraft({ ...editDraft, branch: e.target.value })}
+                            onKeyDown={handleEditKeyDown}
                             className="border border-[#DCE5DF] rounded px-1.5 py-1 text-xs bg-white"
                           >
                             {branches.map((b) => (
@@ -412,6 +431,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                             onChange={(e) =>
                               setEditDraft({ ...editDraft, driverName: e.target.value })
                             }
+                            onKeyDown={handleEditKeyDown}
                             className="w-28 border border-[#DCE5DF] rounded px-2 py-1 text-xs bg-white"
                           />
                         </td>
@@ -422,6 +442,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                             onChange={(e) =>
                               setEditDraft({ ...editDraft, invoiceNumber: e.target.value })
                             }
+                            onKeyDown={handleEditKeyDown}
                             className="w-20 border border-[#DCE5DF] rounded px-1.5 py-1 text-xs text-center bg-white"
                           />
                         </td>
@@ -432,6 +453,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                             onChange={(e) =>
                               setEditDraft({ ...editDraft, orderTime: e.target.value })
                             }
+                            onKeyDown={handleEditKeyDown}
                             className="w-16 border border-[#DCE5DF] rounded px-1.5 py-1 text-xs text-center bg-white"
                           />
                         </td>
@@ -442,6 +464,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                             onChange={(e) =>
                               setEditDraft({ ...editDraft, location: e.target.value })
                             }
+                            onKeyDown={handleEditKeyDown}
                             className="w-28 border border-[#DCE5DF] rounded px-2 py-1 text-xs bg-white"
                           />
                         </td>
@@ -452,6 +475,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                             onChange={(e) =>
                               setEditDraft({ ...editDraft, exitTime: e.target.value })
                             }
+                            onKeyDown={handleEditKeyDown}
                             className="w-16 border border-[#DCE5DF] rounded px-1.5 py-1 text-xs text-center bg-white"
                           />
                         </td>
@@ -462,6 +486,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                             onChange={(e) =>
                               setEditDraft({ ...editDraft, returnTime: e.target.value })
                             }
+                            onKeyDown={handleEditKeyDown}
                             className="w-16 border border-[#DCE5DF] rounded px-1.5 py-1 text-xs text-center bg-white"
                           />
                         </td>
@@ -473,6 +498,7 @@ export const MovementsTab: React.FC<MovementsTabProps> = ({
                             onChange={(e) =>
                               setEditDraft({ ...editDraft, orderStatus: e.target.value })
                             }
+                            onKeyDown={handleEditKeyDown}
                             className="w-24 border border-[#DCE5DF] rounded px-2 py-1 text-xs bg-white"
                           />
                         </td>

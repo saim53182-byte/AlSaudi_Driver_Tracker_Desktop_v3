@@ -1,6 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ARABIC_MONTHS } from '../data/seedData';
 import { ComputedBranchSummary, ComputedDriverRow, MonthlyReportSettings } from '../types/tracker';
+
+function useEscapeClose(onClose: () => void) {
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+}
 
 interface DriverNoteModalProps {
   driver: ComputedDriverRow;
@@ -14,10 +26,19 @@ export const DriverNoteModal: React.FC<DriverNoteModalProps> = ({
   onSave,
 }) => {
   const [note, setNote] = useState(driver.note);
+  useEscapeClose(onClose);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSave(note.trim());
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white border border-[#DCE5DF] rounded-md shadow-xl w-full max-w-lg p-5 space-y-4">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white border border-[#DCE5DF] rounded-md shadow-xl w-full max-w-lg p-5 space-y-4"
+      >
         <div className="flex items-center justify-between border-b border-[#DCE5DF] pb-2">
           <h3 className="text-sm font-bold text-[#0A683B]">
             ملاحظة السائق: {driver.name} ({driver.code})
@@ -50,14 +71,13 @@ export const DriverNoteModal: React.FC<DriverNoteModalProps> = ({
             إلغاء
           </button>
           <button
-            type="button"
-            onClick={() => onSave(note.trim())}
+            type="submit"
             className="bg-[#0E8A4E] hover:bg-[#0A683B] text-white text-xs font-bold px-4 py-2 rounded cursor-pointer"
           >
             حفظ الملاحظة
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 };
@@ -76,10 +96,19 @@ export const BranchVisitModal: React.FC<BranchVisitModalProps> = ({
   onSave,
 }) => {
   const [visitDate, setVisitDate] = useState(branch.visit ?? defaultVisit);
+  useEscapeClose(onClose);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSave(visitDate);
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white border border-[#DCE5DF] rounded-md shadow-xl w-full max-w-sm p-5 space-y-4">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white border border-[#DCE5DF] rounded-md shadow-xl w-full max-w-sm p-5 space-y-4"
+      >
         <div className="flex items-center justify-between border-b border-[#DCE5DF] pb-2">
           <h3 className="text-sm font-bold text-[#0A683B]">
             تعديل تاريخ زيارة فرع {branch.branch}
@@ -101,6 +130,7 @@ export const BranchVisitModal: React.FC<BranchVisitModalProps> = ({
             type="date"
             value={visitDate}
             onChange={(e) => setVisitDate(e.target.value)}
+            autoFocus
             className="w-full border border-[#DCE5DF] rounded px-3 py-2 text-xs font-bold text-center focus:outline-none focus:border-[#0E8A4E]"
           />
         </div>
@@ -114,14 +144,13 @@ export const BranchVisitModal: React.FC<BranchVisitModalProps> = ({
             إلغاء
           </button>
           <button
-            type="button"
-            onClick={() => onSave(visitDate)}
+            type="submit"
             className="bg-[#0E8A4E] hover:bg-[#0A683B] text-white text-xs font-bold px-4 py-2 rounded cursor-pointer"
           >
             حفظ وتحديث موعد المتابعة
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 };
@@ -141,10 +170,25 @@ export const ReportSettingsModal: React.FC<ReportSettingsModalProps> = ({
   const [preparer, setPreparer] = useState(settings.preparer);
   const [observations, setObservations] = useState(settings.observations);
   const [recommendations, setRecommendations] = useState(settings.recommendations);
+  useEscapeClose(onClose);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSave({
+      ...settings,
+      recipient: recipient.trim(),
+      preparer: preparer.trim(),
+      observations: observations.trim(),
+      recommendations: recommendations.trim(),
+    });
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white border border-[#DCE5DF] rounded-md shadow-xl w-full max-w-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white border border-[#DCE5DF] rounded-md shadow-xl w-full max-w-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+      >
         <div className="flex items-center justify-between border-b border-[#DCE5DF] pb-2">
           <h3 className="text-base font-bold text-[#0A683B]">
             إعدادات تقرير {ARABIC_MONTHS[settings.month]} {settings.year}
@@ -166,6 +210,7 @@ export const ReportSettingsModal: React.FC<ReportSettingsModalProps> = ({
               value={recipient}
               onChange={(e) => setRecipient(e.target.value)}
               dir="auto"
+              autoFocus
               placeholder="مدير إدارة التوصيل والتشغيل"
               className="w-full border border-[#DCE5DF] rounded px-3 py-2 text-xs focus:outline-none focus:border-[#0E8A4E]"
             />
@@ -219,22 +264,13 @@ export const ReportSettingsModal: React.FC<ReportSettingsModalProps> = ({
             إلغاء
           </button>
           <button
-            type="button"
-            onClick={() =>
-              onSave({
-                ...settings,
-                recipient: recipient.trim(),
-                preparer: preparer.trim(),
-                observations: observations.trim(),
-                recommendations: recommendations.trim(),
-              })
-            }
+            type="submit"
             className="bg-[#0E8A4E] hover:bg-[#0A683B] text-white text-xs font-bold px-5 py-2 rounded cursor-pointer"
           >
             حفظ إعدادات الشهر
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 };
@@ -252,6 +288,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onCancel,
   onConfirm,
 }) => {
+  useEscapeClose(onCancel);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="bg-white border border-[#DCE5DF] rounded-md shadow-xl w-full max-w-md p-5 space-y-4">
@@ -267,6 +305,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           </button>
           <button
             type="button"
+            autoFocus
             onClick={onConfirm}
             className="bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-bold px-4 py-2 rounded cursor-pointer"
           >

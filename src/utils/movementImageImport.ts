@@ -29,6 +29,29 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+export class MovementServerUnreachableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MovementServerUnreachableError';
+  }
+}
+
+async function isLocalServerReachable(): Promise<boolean> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch('/api/system/status', {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 async function prepareImagePayload(
   file: File
 ): Promise<{ base64: string; mimeType: string; previewUrl: string }> {
@@ -38,10 +61,10 @@ async function prepareImagePayload(
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 2000;
+      const maxDim = 1800;
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
-      if (w <= maxDim && h <= maxDim && file.size <= 3_500_000) {
+      if (w <= maxDim && h <= maxDim && file.size <= 2_500_000) {
         const commaIdx = dataUrl.indexOf(',');
         const mimeMatch = /^data:([^;]+);base64,/i.exec(dataUrl);
         resolve({
@@ -67,7 +90,7 @@ async function prepareImagePayload(
         return;
       }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const outUrl = canvas.toDataURL('image/jpeg', 0.9);
+      const outUrl = canvas.toDataURL('image/jpeg', 0.86);
       const commaIdx = outUrl.indexOf(',');
       resolve({
         base64: commaIdx >= 0 ? outUrl.slice(commaIdx + 1) : outUrl,
@@ -96,20 +119,36 @@ export async function extractMovementSheetFromImage(
 ): Promise<ExtractedMovementSheet> {
   const { base64, mimeType, previewUrl } = await prepareImagePayload(file);
 
-  const response = await fetch('/api/movement-log/extract', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      imageBase64: base64,
-      mimeType,
-      branches,
-      drivers: drivers.map((d) => ({
-        code: d.code,
-        name: d.name,
-        branch: d.branch,
-      })),
-    }),
-  });
+  let response: Response;
+  try {
+    response = await fetch('/api/movement-log/extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64: base64,
+        mimeType,
+        branches,
+        drivers: drivers.map((d) => ({
+          code: d.code,
+          name: d.name,
+          branch: d.branch,
+        })),
+      }),
+    });
+  } catch (err) {
+    const serverUp = await isLocalServerReachable();
+    if (!serverUp) {
+      throw new MovementServerUnreachableError(
+        'تعذر الاتصال بخادم البرنامج المحلي (localhost:3000). يبدو أن الخادم توقف في الخلفية — أعد تشغيل البرنامج من أيقونة سطح المكتب أو ملف تشغيل_النظام.bat ثم حاول مجدداً.'
+      );
+    }
+    const detail = err instanceof Error && err.message && err.message !== 'Failed to fetch'
+      ? ` (${err.message})`
+      : '';
+    throw new Error(
+      `انقطع الاتصال أثناء إرسال الصورة "${file.name}". تأكد أن الصورة بصيغة JPEG أو PNG وبحجم مناسب ثم حاول مجدداً.${detail}`
+    );
+  }
 
   const payload = (await response.json().catch(() => ({}))) as {
     error?: string;
@@ -127,8 +166,14 @@ export async function extractMovementSheetFromImage(
     }>;
   };
 
+  if (response.status === 413) {
+    throw new Error(
+      payload.error || `حجم الصورة "${file.name}" كبير جداً. يرجى تقليل حجمها والمحاولة مجدداً.`
+    );
+  }
+
   if (!response.ok) {
-    throw new Error(payload.error || 'تعذر استخراج البيانات من صورة الورقة.');
+    throw new Error(payload.error || `تعذر استخراج البيانات من صورة الورقة (${file.name}).`);
   }
 
   const driversByCode = new Map(drivers.map((d) => [d.code.toLowerCase(), d]));

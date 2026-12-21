@@ -53,6 +53,7 @@ import { importDailyOrdersFromPdfFiles } from './utils/pdfImport';
 import { exportExecutivePdf, exportTrackerPdf } from './utils/pdfExport';
 import {
   ExtractedMovementSheet,
+  MovementServerUnreachableError,
   extractMovementSheetFromImage,
 } from './utils/movementImageImport';
 import { DashboardTab } from './components/DashboardTab';
@@ -103,9 +104,13 @@ export function App() {
   const [exportingType, setExportingType] = useState<'tracker-pdf' | 'executive-pdf' | null>(null);
   const [openExportMenu, setOpenExportMenu] = useState<'tracker' | 'executive' | null>(null);
   const [isExtractingMovementImage, setIsExtractingMovementImage] = useState(false);
-  const [pendingMovementSheet, setPendingMovementSheet] = useState<ExtractedMovementSheet | null>(
-    null
-  );
+  const [movementExtractProgress, setMovementExtractProgress] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
+  const [pendingMovementSheets, setPendingMovementSheets] = useState<
+    ExtractedMovementSheet[] | null
+  >(null);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     message: string;
@@ -190,6 +195,41 @@ export function App() {
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [openExportMenu]);
+
+  useEffect(() => {
+    if (!showExitModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowExitModal(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showExitModal]);
+
+  useEffect(() => {
+    const handleGlobalEnter = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.defaultPrevented || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const tag = target.tagName;
+      // Native buttons, links, inputs, selects, and textareas handle Enter themselves
+      if (
+        tag === 'BUTTON' ||
+        tag === 'A' ||
+        tag === 'INPUT' ||
+        tag === 'SELECT' ||
+        tag === 'TEXTAREA' ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+      if (target.getAttribute('role') === 'button') {
+        e.preventDefault();
+        target.click();
+      }
+    };
+    document.addEventListener('keydown', handleGlobalEnter);
+    return () => document.removeEventListener('keydown', handleGlobalEnter);
+  }, []);
 
   const notify = (type: 'success' | 'error' | 'warn', message: string) => {
     setToast({ id: Date.now(), type, message });
@@ -360,25 +400,53 @@ export function App() {
     }
   };
 
-  const handleImportMovementImage = async (file: File) => {
-    if (isExtractingMovementImage) return;
+  const handleImportMovementImages = async (files: File[]) => {
+    if (isExtractingMovementImage || files.length === 0) return;
     setIsExtractingMovementImage(true);
+    setMovementExtractProgress({ current: 1, total: files.length });
+
+    const succeededSheets: ExtractedMovementSheet[] = [];
+    const failedMessages: string[] = [];
+
     try {
-      const sheet = await extractMovementSheetFromImage(
-        file,
-        branchNames,
-        allActiveDrivers,
-        selectedBranch,
-        dailyDate
-      );
-      setPendingMovementSheet(sheet);
-    } catch (err) {
-      notify(
-        'error',
-        err instanceof Error ? err.message : 'تعذر قراءة صورة سجل حركة السائقين.'
-      );
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        setMovementExtractProgress({ current: i + 1, total: files.length });
+        try {
+          const sheet = await extractMovementSheetFromImage(
+            file,
+            branchNames,
+            allActiveDrivers,
+            selectedBranch,
+            dailyDate
+          );
+          succeededSheets.push(sheet);
+        } catch (err) {
+          if (err instanceof MovementServerUnreachableError) {
+            failedMessages.push(err.message);
+            break;
+          }
+          const msg =
+            err instanceof Error ? err.message : `تعذر قراءة الصورة (${file.name}).`;
+          failedMessages.push(`${file.name}: ${msg}`);
+        }
+      }
+
+      if (succeededSheets.length > 0) {
+        setPendingMovementSheets(succeededSheets);
+      }
+
+      if (failedMessages.length > 0) {
+        notify(
+          succeededSheets.length > 0 ? 'warn' : 'error',
+          succeededSheets.length > 0
+            ? `تمت قراءة ${succeededSheets.length} ورقة بنجاح، لكن تعذر قراءة: ${failedMessages.join(' | ')}`
+            : failedMessages.join(' | ')
+        );
+      }
     } finally {
       setIsExtractingMovementImage(false);
+      setMovementExtractProgress(null);
     }
   };
 
@@ -394,7 +462,7 @@ export function App() {
           setSelectedMonth(m);
         }
       }
-      setPendingMovementSheet(null);
+      setPendingMovementSheets(null);
       notify(
         'success',
         `تم حفظ ${entries.length} حركة في سجل حركة السائقين وستظهر في التقارير المصدرة.`
@@ -744,6 +812,7 @@ export function App() {
             <div className="space-y-2.5 pt-1">
               <button
                 type="button"
+                autoFocus
                 onClick={() => setSessionStatus('active')}
                 className="w-full bg-[#0E8A4E] hover:bg-[#0A683B] text-white text-xs font-bold py-2.5 px-4 rounded transition cursor-pointer inline-flex items-center justify-center gap-2"
               >
@@ -811,6 +880,7 @@ export function App() {
 
             <button
               type="button"
+              autoFocus
               onClick={handleReenterFromShutdown}
               className="w-full bg-[#1F2421] hover:bg-[#111315] text-white text-xs font-bold py-2.5 px-4 rounded transition cursor-pointer inline-flex items-center justify-center gap-2"
             >
@@ -1119,7 +1189,8 @@ export function App() {
               selectedBranch={selectedBranch}
               defaultDate={dailyDate}
               isExtractingImage={isExtractingMovementImage}
-              onImportMovementImage={handleImportMovementImage}
+              extractProgress={movementExtractProgress}
+              onImportMovementImages={handleImportMovementImages}
               onAddManualLog={handleAddManualMovement}
               onUpdateLog={handleUpdateMovement}
               onDeleteLog={handleDeleteMovement}
@@ -1234,12 +1305,12 @@ export function App() {
         />
       )}
 
-      {pendingMovementSheet && (
+      {pendingMovementSheets && pendingMovementSheets.length > 0 && (
         <MovementImportModal
-          sheet={pendingMovementSheet}
+          sheets={pendingMovementSheets}
           branches={branchNames}
           drivers={allActiveDrivers}
-          onClose={() => setPendingMovementSheet(null)}
+          onClose={() => setPendingMovementSheets(null)}
           onConfirmSave={handleConfirmMovementImport}
         />
       )}
