@@ -251,11 +251,42 @@ async function startServer() {
         .filter(Boolean)
         .join('\n\n');
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        store: false,
-        system_instruction:
-          'أنت مدقق بيانات ميداني متخصص في قراءة استمارات وسجلات التوصيل المكتوبة بخط اليد باللغة العربية. التزم بالدقة الحرفية ولا تخترع صفوفاً غير مكتوبة في الورقة.',
+      const modelCandidates = [
+        'gemini-4-hydrogen',
+        'gemini-helium',
+        'gemini-3.5-flash-lite',
+      ] as const;
+
+      const isTransientDemandError = (err: unknown): boolean => {
+        const status =
+          err && typeof err === 'object' && 'status' in err
+            ? Number((err as { status?: unknown }).status)
+            : 0;
+        if (status === 503 || status === 429 || status === 500 || status === 504) {
+          return true;
+        }
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        return (
+          msg.includes('503') ||
+          msg.includes('high demand') ||
+          msg.includes('overloaded') ||
+          msg.includes('unavailable') ||
+          msg.includes('temporarily') ||
+          msg.includes('rate limit')
+        );
+      };
+
+      let interaction: Awaited<ReturnType<typeof ai.interactions.create>> | null = null;
+      let lastModelError: unknown = null;
+
+      for (let i = 0; i < modelCandidates.length; i += 1) {
+        const model = modelCandidates[i];
+        try {
+          interaction = await ai.interactions.create({
+            model,
+            store: false,
+            system_instruction:
+              'أنت مدقق بيانات ميداني متخصص في قراءة استمارات وسجلات التوصيل المكتوبة بخط اليد باللغة العربية. التزم بالدقة الحرفية ولا تخترع صفوفاً غير مكتوبة في الورقة.',
         input: [
           {
             type: 'image',
@@ -312,7 +343,20 @@ async function startServer() {
             required: ['branch', 'date', 'entries'],
           },
         },
-      });
+          });
+          break;
+        } catch (modelErr) {
+          lastModelError = modelErr;
+          if (!isTransientDemandError(modelErr) || i === modelCandidates.length - 1) {
+            throw modelErr;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+      }
+
+      if (!interaction) {
+        throw lastModelError ?? new Error('لم تتم استجابة خدمة قراءة الصور.');
+      }
 
       const rawJson = interaction.output_text?.trim();
       if (!rawJson) {
@@ -367,9 +411,22 @@ async function startServer() {
           ? Number((err as { status?: unknown }).status)
           : 500;
       const message = err instanceof Error ? err.message : 'حدث خطأ أثناء قراءة الصورة.';
-      if (status === 429) {
+      const lowerMsg = message.toLowerCase();
+      if (status === 429 || lowerMsg.includes('429') || lowerMsg.includes('quota')) {
         res.status(429).json({
           error: 'تم تجاوز حد الطلبات المؤقت لخدمة قراءة الصور. انتظر قليلاً ثم حاول مجدداً.',
+        });
+        return;
+      }
+      if (
+        status === 503 ||
+        lowerMsg.includes('503') ||
+        lowerMsg.includes('high demand') ||
+        lowerMsg.includes('overloaded') ||
+        lowerMsg.includes('unavailable')
+      ) {
+        res.status(503).json({
+          error: 'خدمة قراءة الصور تشهد ضغطاً مؤقتاً حالياً من خوادم جوجل. انتظر دقيقة ثم أعد المحاولة.',
         });
         return;
       }
