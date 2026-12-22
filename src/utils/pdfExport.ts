@@ -708,13 +708,125 @@ function savePagesAsPdf(pages: PageSurface[], fileName: string) {
   doc.save(fileName);
 }
 
-function appendMovementLogPages(
-  report: MonthlyReportData,
-  startNewPage: () => { page: PageSurface; y: number },
-  sectionTitle: string,
-  contTitle: string
-) {
-  if (!report.movementLogs || report.movementLogs.length === 0) return;
+function drawMovementKpiRow(
+  ctx: CanvasRenderingContext2D,
+  y: number,
+  totalTrips: number,
+  branchCount: number,
+  driverCount: number,
+  avgDuration: number | null,
+  scopeLabel: string
+): number {
+  const gap = 12;
+  const cardW = (CONTENT_W - gap * 3) / 4;
+  const cardH = 62;
+
+  const cards = [
+    {
+      label: 'إجمالي الحركات المسجلة',
+      value: totalTrips.toLocaleString('en-US'),
+      sub: scopeLabel,
+      accent: COLORS.green,
+      valueColor: COLORS.greenDark,
+    },
+    {
+      label: 'الفروع المسجلة',
+      value: String(branchCount),
+      sub: 'فروع لديها حركات',
+      accent: COLORS.gold,
+      valueColor: COLORS.black,
+    },
+    {
+      label: 'السائقون المشاركون',
+      value: String(driverCount),
+      sub: 'سائق مسجل بالحركات',
+      accent: COLORS.charcoal,
+      valueColor: COLORS.black,
+    },
+    {
+      label: 'متوسط زمن الرحلة',
+      value: avgDuration !== null ? `${avgDuration} د` : '-',
+      sub: 'من الخروج حتى العودة',
+      accent: COLORS.greenDark,
+      valueColor: COLORS.greenDark,
+    },
+  ];
+
+  cards.forEach((card, idx) => {
+    const x = PAGE_W - MARGIN_X - (idx + 1) * cardW - idx * gap;
+    ctx.fillStyle = COLORS.white;
+    drawRoundedRect(ctx, x, y, cardW, cardH, 6);
+    ctx.fill();
+    ctx.strokeStyle = COLORS.border;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = card.accent;
+    ctx.fillRect(x + 1, y + 1, cardW - 2, 4);
+
+    drawText(ctx, card.label, x + cardW / 2, y + 16, {
+      font: 'bold 10px Tahoma, Arial, sans-serif',
+      color: COLORS.muted,
+      align: 'center',
+      maxWidth: cardW - 14,
+    });
+    drawText(ctx, card.value, x + cardW / 2, y + 37, {
+      font: 'bold 16px Tahoma, Arial, sans-serif',
+      color: card.valueColor,
+      align: 'center',
+      maxWidth: cardW - 14,
+    });
+    drawText(ctx, card.sub, x + cardW / 2, y + 53, {
+      font: '9px Tahoma, Arial, sans-serif',
+      color: COLORS.muted,
+      align: 'center',
+      maxWidth: cardW - 14,
+    });
+  });
+
+  return y + cardH;
+}
+
+export async function exportMovementLogPdf(
+  db: TrackerDatabase,
+  year: number,
+  month: number,
+  branchFilter = 'جميع الفروع'
+): Promise<void> {
+  const report = collectMonthData(db, year, month);
+  const logoImg = await loadLogoImage();
+  const uniqueDriversCount = new Set(report.drivers.map((d) => d.code)).size;
+
+  const scopedLogs =
+    branchFilter && branchFilter !== 'جميع الفروع'
+      ? report.movementLogs.filter((l) => l.branch === branchFilter)
+      : report.movementLogs;
+
+  const branchSet = new Set(scopedLogs.map((l) => l.branch).filter(Boolean));
+  const driverSet = new Set(
+    scopedLogs.map((l) => (l.driverCode ? l.driverCode : l.driverName)).filter(Boolean)
+  );
+  const durations = scopedLogs
+    .map((l) => calcMovementDurationMinutes(l.exitTime, l.returnTime))
+    .filter((d): d is number => d !== null);
+  const avgDuration = durations.length
+    ? Math.round(durations.reduce((s, d) => s + d, 0) / durations.length)
+    : null;
+
+  const scopeLabel =
+    branchFilter && branchFilter !== 'جميع الفروع' ? `فرع ${branchFilter}` : 'جميع الفروع';
+
+  const pages: PageSurface[] = [];
+  const startNewPage = (): { page: PageSurface; y: number } => {
+    const page = createPage(
+      report,
+      logoImg,
+      uniqueDriversCount,
+      `تقرير سجل حركة السائقين الميداني (${scopeLabel})`
+    );
+    pages.push(page);
+    return { page, y: CONTENT_TOP };
+  };
 
   const movementCols: TableColumn[] = [
     { label: 'م', width: 30 },
@@ -731,47 +843,81 @@ function appendMovementLogPages(
     { label: 'حالة الطلب', width: 140, align: 'right' },
   ];
 
-  const first = startNewPage();
-  let currentPage: PageSurface = first.page;
-  let y: number = drawSectionBanner(currentPage.ctx, first.y, sectionTitle);
+  let { page: currentPage, y } = startNewPage();
+  y = drawMovementKpiRow(
+    currentPage.ctx,
+    y,
+    scopedLogs.length,
+    branchSet.size,
+    driverSet.size,
+    avgDuration,
+    scopeLabel
+  );
+  y += 14;
+
+  const sectionTitle = `سجل حركة السائقين الميداني — ${scopeLabel} (${report.monthName} ${report.year}م)`;
+  const contTitle = `تتمة سجل حركة السائقين الميداني — ${scopeLabel} (${report.monthName} ${report.year}م)`;
+
+  y = drawSectionBanner(currentPage.ctx, y, sectionTitle);
   y = drawTableHeader(currentPage.ctx, y, movementCols, 28);
 
-  const startContPage = () => {
-    ({ page: currentPage, y } = startNewPage());
-    y = drawSectionBanner(currentPage.ctx, y, contTitle);
-    y = drawTableHeader(currentPage.ctx, y, movementCols, 28);
-  };
-
-  report.movementLogs.forEach((log, idx) => {
-    if (y + 22 > MAX_Y) {
-      startContPage();
-    }
-    const duration = calcMovementDurationMinutes(log.exitTime, log.returnTime);
-    y = drawTableRow(
+  if (scopedLogs.length === 0) {
+    currentPage.ctx.fillStyle = COLORS.white;
+    currentPage.ctx.fillRect(MARGIN_X, y, CONTENT_W, 44);
+    currentPage.ctx.strokeStyle = COLORS.border;
+    currentPage.ctx.lineWidth = 1;
+    currentPage.ctx.strokeRect(MARGIN_X, y, CONTENT_W, 44);
+    drawText(
       currentPage.ctx,
-      y,
-      movementCols,
-      [
-        idx + 1,
-        log.date,
-        log.branch,
-        log.driverName || '-',
-        log.driverCode || '-',
-        log.invoiceNumber || '-',
-        log.orderTime || '-',
-        log.location || '-',
-        log.exitTime || '-',
-        log.returnTime || '-',
-        duration !== null ? `${duration} د` : '-',
-        log.orderStatus || '-',
-      ],
-      {
-        rowH: 21,
-        fill: idx % 2 === 0 ? COLORS.white : COLORS.greenSoft,
-        fontSize: 9,
-      }
+      'لا توجد سجلات حركة سائقين مسجلة في هذا النطاق.',
+      PAGE_W / 2,
+      y + 22,
+      { font: 'bold 11px Tahoma, Arial, sans-serif', color: COLORS.muted, align: 'center' }
     );
-  });
+  } else {
+    scopedLogs.forEach((log, idx) => {
+      if (y + 22 > MAX_Y) {
+        ({ page: currentPage, y } = startNewPage());
+        y = drawSectionBanner(currentPage.ctx, y, contTitle);
+        y = drawTableHeader(currentPage.ctx, y, movementCols, 28);
+      }
+      const duration = calcMovementDurationMinutes(log.exitTime, log.returnTime);
+      y = drawTableRow(
+        currentPage.ctx,
+        y,
+        movementCols,
+        [
+          idx + 1,
+          log.date,
+          log.branch,
+          log.driverName || '-',
+          log.driverCode || '-',
+          log.invoiceNumber || '-',
+          log.orderTime || '-',
+          log.location || '-',
+          log.exitTime || '-',
+          log.returnTime || '-',
+          duration !== null ? `${duration} د` : '-',
+          log.orderStatus || '-',
+        ],
+        {
+          rowH: 21,
+          fill: idx % 2 === 0 ? COLORS.white : COLORS.greenSoft,
+          fontSize: 9,
+        }
+      );
+    });
+  }
+
+  stampFooters(pages, report, `تقرير سجل حركة السائقين (${scopeLabel})`);
+  const branchSuffix =
+    branchFilter && branchFilter !== 'جميع الفروع'
+      ? `_${branchFilter.replace(/\s+/g, '_')}`
+      : '';
+  savePagesAsPdf(
+    pages,
+    `AlSaudi_Movement_Log_${year}_${String(month).padStart(2, '0')}${branchSuffix}.pdf`
+  );
 }
 
 export async function exportExecutivePdf(
@@ -963,13 +1109,6 @@ export async function exportExecutivePdf(
     startNewPage,
     `خامساً: البيان التفصيلي لأداء السائقين (${report.monthName} ${report.year}م)`,
     `تتمة البيان التفصيلي لأداء السائقين (${report.monthName} ${report.year}م)`
-  );
-
-  appendMovementLogPages(
-    report,
-    startNewPage,
-    `سادساً: سجل حركة السائقين الميداني (${report.monthName} ${report.year}م)`,
-    `تتمة سجل حركة السائقين الميداني (${report.monthName} ${report.year}م)`
   );
 
   stampFooters(pages, report, 'التقرير التنفيذي الشهري');
@@ -1242,13 +1381,6 @@ export async function exportTrackerPdf(
     report,
     startNewPage,
     `رابعاً: الرسوم البيانية لأداء الفروع (${report.monthName} ${report.year}م)`
-  );
-
-  appendMovementLogPages(
-    report,
-    startNewPage,
-    `خامساً: سجل حركة السائقين الميداني (${report.monthName} ${report.year}م)`,
-    `تتمة سجل حركة السائقين الميداني (${report.monthName} ${report.year}م)`
   );
 
   stampFooters(pages, report, 'تقرير المتابعة الشهرية');

@@ -895,7 +895,27 @@ function triggerDownload(buffer: ArrayBuffer, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-function writeMovementLogSheet(ws: ExcelJS.Worksheet, report: MonthlyReportData) {
+function writeMovementLogSheet(
+  ws: ExcelJS.Worksheet,
+  report: MonthlyReportData,
+  branchFilter = 'جميع الفروع'
+) {
+  const scopedLogs =
+    branchFilter && branchFilter !== 'جميع الفروع'
+      ? report.movementLogs.filter((l) => l.branch === branchFilter)
+      : report.movementLogs;
+
+  const branchSet = new Set(scopedLogs.map((l) => l.branch).filter(Boolean));
+  const driverSet = new Set(
+    scopedLogs.map((l) => (l.driverCode ? l.driverCode : l.driverName)).filter(Boolean)
+  );
+  const durations = scopedLogs
+    .map((l) => calcMovementDurationMinutes(l.exitTime, l.returnTime))
+    .filter((d): d is number => d !== null);
+  const avgDuration = durations.length
+    ? Math.round(durations.reduce((s, d) => s + d, 0) / durations.length)
+    : null;
+
   const headers = [
     'م',
     'التاريخ',
@@ -910,19 +930,21 @@ function writeMovementLogSheet(ws: ExcelJS.Worksheet, report: MonthlyReportData)
     'مدة الرحلة (دقيقة)',
     'حالة الطلب',
   ];
-  styleSheetBase(ws, [6, 14, 14, 12, 22, 16, 13, 24, 15, 13, 15, 22]);
+  const scopeLabel =
+    branchFilter && branchFilter !== 'جميع الفروع' ? `فرع ${branchFilter}` : 'جميع الفروع';
+  styleSheetBase(ws, [6, 14, 14, 12, 22, 16, 13, 24, 15, 13, 15, 22], 6, 1);
   addTitleBlock(
     ws,
-    `شركة المطعم السعودي (AL SAUDI) - سجل حركة السائقين الميداني (${report.monthName} ${report.year}م)`,
-    `إجمالي الحركات المسجلة خلال الشهر: ${report.movementLogs.length} حركة`,
+    `شركة المطعم السعودي (AL SAUDI) - تقرير سجل حركة السائقين الميداني (${report.monthName} ${report.year}م)`,
+    `النطاق: ${scopeLabel}  |  إجمالي الحركات: ${scopedLogs.length}  |  السائقون المشاركون: ${driverSet.size}  |  الفروع: ${branchSet.size}  |  متوسط زمن الرحلة: ${avgDuration !== null ? `${avgDuration} دقيقة` : '-'}`,
     headers.length
   );
   addHeaderRow(ws, 4, headers);
 
-  if (report.movementLogs.length === 0) {
+  if (scopedLogs.length === 0) {
     ws.mergeCells(5, 1, 5, headers.length);
     const emptyCell = ws.getCell(5, 1);
-    emptyCell.value = 'لا توجد سجلات حركة سائقين مسجلة لهذا الشهر حتى الآن.';
+    emptyCell.value = 'لا توجد سجلات حركة سائقين مسجلة في هذا النطاق.';
     emptyCell.font = { name: 'Tahoma', size: 10, color: { argb: CHARCOAL } };
     emptyCell.alignment = { horizontal: 'center', vertical: 'middle' };
     emptyCell.border = THIN_BORDER;
@@ -931,7 +953,7 @@ function writeMovementLogSheet(ws: ExcelJS.Worksheet, report: MonthlyReportData)
   }
 
   let rowNum = 5;
-  report.movementLogs.forEach((log, idx) => {
+  scopedLogs.forEach((log, idx) => {
     const duration = calcMovementDurationMinutes(log.exitTime, log.returnTime);
     writeDataRow(
       ws,
@@ -972,8 +994,6 @@ export async function exportTrackerWorkbook(
   writeDailySheet(dailyWs, report);
   const mgmtWs = wb.addWorksheet('تقرير الإدارة (نهاية الشهر)');
   writeManagementSheet(mgmtWs, report);
-  const movementWs = wb.addWorksheet(`سجل حركة السائقين (${report.monthName})`);
-  writeMovementLogSheet(movementWs, report);
   const chartsWs = wb.addWorksheet(`الرسوم البيانية (${report.monthName})`);
   await writeChartsSheet(wb, chartsWs, report);
 
@@ -998,8 +1018,6 @@ export async function exportExecutiveWorkbook(
   writeExecutiveSheet(execWs, report);
   const detailWs = wb.addWorksheet(`تفاصيل أداء السائقين (${report.monthName})`);
   writeDriverDetailSheet(detailWs, report);
-  const movementWs = wb.addWorksheet(`سجل حركة السائقين (${report.monthName})`);
-  writeMovementLogSheet(movementWs, report);
   const chartsWs = wb.addWorksheet(`الرسوم البيانية (${report.monthName})`);
   await writeChartsSheet(wb, chartsWs, report);
 
@@ -1010,6 +1028,31 @@ export async function exportExecutiveWorkbook(
   triggerDownload(
     buffer as ArrayBuffer,
     `AlSaudi_Executive_Report_${year}_${String(month).padStart(2, '0')}.xlsx`
+  );
+}
+
+export async function exportMovementLogWorkbook(
+  db: TrackerDatabase,
+  year: number,
+  month: number,
+  branchFilter = 'جميع الفروع'
+): Promise<void> {
+  const report = collectMonthData(db, year, month);
+  const wb = new ExcelJS.Workbook();
+  const movementWs = wb.addWorksheet(`سجل حركة السائقين (${report.monthName})`);
+  writeMovementLogSheet(movementWs, report, branchFilter);
+
+  const logoBase64 = await loadLogoBase64();
+  addLogoToAllSheets(wb, logoBase64);
+
+  const branchSuffix =
+    branchFilter && branchFilter !== 'جميع الفروع'
+      ? `_${branchFilter.replace(/\s+/g, '_')}`
+      : '';
+  const buffer = await wb.xlsx.writeBuffer();
+  triggerDownload(
+    buffer as ArrayBuffer,
+    `AlSaudi_Movement_Log_${year}_${String(month).padStart(2, '0')}${branchSuffix}.xlsx`
   );
 }
 

@@ -47,11 +47,16 @@ import {
 } from './utils/trackerLogic';
 import {
   exportExecutiveWorkbook,
+  exportMovementLogWorkbook,
   exportTrackerWorkbook,
   importDailyOrdersFromExcelFiles,
 } from './utils/excelExport';
 import { importDailyOrdersFromPdfFiles } from './utils/pdfImport';
-import { exportExecutivePdf, exportTrackerPdf } from './utils/pdfExport';
+import {
+  exportExecutivePdf,
+  exportMovementLogPdf,
+  exportTrackerPdf,
+} from './utils/pdfExport';
 import {
   ExtractedMovementSheet,
   MovementServerUnreachableError,
@@ -103,8 +108,12 @@ export function App() {
   const [editingNoteDriver, setEditingNoteDriver] = useState<ComputedDriverRow | null>(null);
   const [editingVisitBranch, setEditingVisitBranch] = useState<ComputedBranchSummary | null>(null);
   const [showReportSettings, setShowReportSettings] = useState(false);
-  const [exportingType, setExportingType] = useState<'tracker-pdf' | 'executive-pdf' | null>(null);
-  const [openExportMenu, setOpenExportMenu] = useState<'tracker' | 'executive' | null>(null);
+  const [exportingType, setExportingType] = useState<
+    'tracker-pdf' | 'executive-pdf' | 'movement-pdf' | null
+  >(null);
+  const [openExportMenu, setOpenExportMenu] = useState<
+    'tracker' | 'executive' | 'movement' | null
+  >(null);
   const [isExtractingMovementImage, setIsExtractingMovementImage] = useState(false);
   const [movementExtractProgress, setMovementExtractProgress] = useState<{
     current: number;
@@ -467,7 +476,7 @@ export function App() {
       setPendingMovementSheets(null);
       notify(
         'success',
-        `تم حفظ ${entries.length} حركة في سجل حركة السائقين وستظهر في التقارير المصدرة.`
+        `تم حفظ ${entries.length} حركة في سجل حركة السائقين ويمكنك تصديرها من قائمة «تصدير سجل الحركة».`
       );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'تعذر حفظ سجل الحركة.');
@@ -710,6 +719,38 @@ export function App() {
       );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'تعذر تصدير التقرير التنفيذي PDF.');
+    } finally {
+      setExportingType(null);
+    }
+  };
+
+  const handleExportMovementExcel = async () => {
+    setOpenExportMenu(null);
+    try {
+      await exportMovementLogWorkbook(db, selectedYear, selectedMonth, selectedBranch);
+      const scope = selectedBranch === 'جميع الفروع' ? 'جميع الفروع' : `فرع ${selectedBranch}`;
+      notify(
+        'success',
+        `تم إنشاء تقرير سجل حركة السائقين (Excel) — ${scope} لشهر ${ARABIC_MONTHS[selectedMonth]} ${selectedYear} بنجاح.`
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر تصدير سجل حركة السائقين.');
+    }
+  };
+
+  const handleExportMovementPdf = async () => {
+    setOpenExportMenu(null);
+    if (exportingType) return;
+    setExportingType('movement-pdf');
+    try {
+      await exportMovementLogPdf(db, selectedYear, selectedMonth, selectedBranch);
+      const scope = selectedBranch === 'جميع الفروع' ? 'جميع الفروع' : `فرع ${selectedBranch}`;
+      notify(
+        'success',
+        `تم إنشاء تقرير سجل حركة السائقين (PDF) — ${scope} لشهر ${ARABIC_MONTHS[selectedMonth]} ${selectedYear} بنجاح.`
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'تعذر تصدير سجل حركة السائقين PDF.');
     } finally {
       setExportingType(null);
     }
@@ -1003,6 +1044,45 @@ export function App() {
                 <button
                   type="button"
                   onClick={handleExportExecutivePdf}
+                  className="w-full px-3 py-2 text-right text-xs font-bold hover:bg-[#FFFBEB] flex items-center gap-2 cursor-pointer transition border-t border-[#EBF0EC]"
+                >
+                  <FileText className="w-4 h-4 text-[#B91C1C] shrink-0" />
+                  <span>تصدير بي دي إف (PDF)</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Standalone Driver Movement Log Export Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() =>
+                setOpenExportMenu((cur) => (cur === 'movement' ? null : 'movement'))
+              }
+              disabled={exportingType === 'movement-pdf'}
+              className="bg-[#C7A34B] hover:bg-[#B08E3B] disabled:opacity-60 text-[#111315] text-xs font-bold px-3 py-2 rounded transition cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <span>
+                {exportingType === 'movement-pdf'
+                  ? 'جارٍ إنشاء PDF...'
+                  : 'تصدير سجل الحركة'}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+            {openExportMenu === 'movement' && (
+              <div className="absolute right-0 mt-1.5 w-48 bg-white text-[#111315] rounded-md shadow-lg border border-[#DCE5DF] py-1 z-50">
+                <button
+                  type="button"
+                  onClick={handleExportMovementExcel}
+                  className="w-full px-3 py-2 text-right text-xs font-bold hover:bg-[#E8F6EF] flex items-center gap-2 cursor-pointer transition"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-[#0E8A4E] shrink-0" />
+                  <span>تصدير إكسل (Excel)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportMovementPdf}
                   className="w-full px-3 py-2 text-right text-xs font-bold hover:bg-[#FFFBEB] flex items-center gap-2 cursor-pointer transition border-t border-[#EBF0EC]"
                 >
                   <FileText className="w-4 h-4 text-[#B91C1C] shrink-0" />
